@@ -1,0 +1,35 @@
+# Secrets — NEVER commit
+.env
+.env.*
+*.pem
+*.key
+
+# Claude Code local settings (may contain tokens in command history)
+.claude/
+
+# Data — contains trading history and state
+data/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+server.log

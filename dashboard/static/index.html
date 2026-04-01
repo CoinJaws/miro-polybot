@@ -1,0 +1,1484 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
+    <title>MiroFish x Claude x Polymarket</title>
+    <style>
+:root{--bg:#0a0e17;--card-bg:#111827;--card-border:#1f2937;--text-primary:#e5e7eb;--text-secondary:#9ca3af;--text-muted:#6b7280;--green:#10b981;--green-dim:#065f46;--red:#ef4444;--red-dim:#7f1d1d;--blue:#3b82f6;--yellow:#f59e0b;--purple:#8b5cf6;--cyan:#06b6d4}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:var(--bg);color:var(--text-primary);font-family:'Cascadia Code','Consolas',monospace;font-size:13px;overflow-x:hidden}
+.top-bar{display:flex;align-items:center;justify-content:space-between;padding:10px 20px;background:#0d1117;border-bottom:1px solid var(--card-border);position:sticky;top:0;z-index:100}
+.top-bar-left{display:flex;align-items:center;gap:12px}
+.live-badge{background:var(--red);color:#fff;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;animation:pulse 2s infinite}
+.live-badge.connected{background:var(--green)}.live-badge.disconnected{background:var(--red)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+@keyframes glow{0%,100%{filter:brightness(1)}50%{filter:brightness(1.3)}}
+@keyframes slideIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes countUp{from{opacity:0;transform:scale(1.2)}to{opacity:1;transform:scale(1)}}
+@keyframes dotPulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.8);opacity:.6}}
+.brand{font-size:16px;font-weight:700;color:var(--cyan);letter-spacing:2px}
+.subtitle{color:var(--text-muted);font-size:11px;letter-spacing:1px}
+.top-bar-stats{display:flex;gap:24px;font-size:12px;color:var(--text-secondary)}
+.top-bar-stats b{margin-left:4px}
+.top-bar-stats b.pos{color:var(--green)}.top-bar-stats b.neg{color:var(--red)}.top-bar-stats b.neu{color:var(--text-primary)}
+.top-bar-right{display:flex;align-items:center;gap:16px}
+.clock{font-size:20px;font-weight:700;color:var(--text-primary);letter-spacing:2px}
+.grid{display:grid;grid-template-columns:280px 1fr 300px;gap:12px;padding:12px;min-height:calc(100vh - 50px)}
+.col-left,.col-right{display:flex;flex-direction:column;gap:12px}
+.col-center{display:flex;flex-direction:column;gap:12px}
+.card{background:var(--card-bg);border:1px solid var(--card-border);border-radius:8px;padding:16px;transition:border-color .3s}
+.card:hover{border-color:#374151}
+.card-header{font-size:11px;font-weight:600;color:var(--text-muted);letter-spacing:1.5px;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid var(--card-border)}
+.big-number{font-size:36px;font-weight:700;color:var(--green);margin-bottom:4px;transition:all .5s}
+.big-number.negative{color:var(--red)}
+.big-number.flash{animation:countUp .4s ease}
+.label{font-size:10px;color:var(--text-muted);letter-spacing:1px;margin-bottom:8px}
+.stats-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.stats-grid>div{display:flex;flex-direction:column;gap:2px}
+.stats-grid .value{font-size:16px;font-weight:600;color:var(--text-primary)}
+.stats-grid .value.pos{color:var(--green)}.stats-grid .value.neg{color:var(--red)}
+.roi-badge{display:inline-block;padding:2px 8px;border-radius:4px;font-size:14px;font-weight:700;margin-top:4px}
+.roi-badge.pos{background:var(--green-dim);color:var(--green)}.roi-badge.neg{background:var(--red-dim);color:var(--red)}
+.table-wrap{overflow-x:auto;max-height:300px;overflow-y:auto}
+.data-table{width:100%;border-collapse:collapse;font-size:11px}
+.data-table th{text-align:left;padding:6px 4px;color:var(--text-muted);font-size:10px;letter-spacing:1px;border-bottom:1px solid var(--card-border);white-space:nowrap;position:sticky;top:0;background:var(--card-bg)}
+.data-table td{padding:6px 4px;border-bottom:1px solid #1a2332;white-space:nowrap}
+.data-table tr:hover{background:#1a2332}
+.badge{padding:2px 6px;border-radius:3px;font-size:9px;font-weight:700;letter-spacing:.5px}
+.badge-yes{background:var(--green-dim);color:var(--green)}
+.badge-no{background:var(--red-dim);color:var(--red)}
+.badge-pass{background:#374151;color:var(--text-muted)}
+.badge-dry{background:#1e3a5f;color:var(--blue)}
+.badge-win{background:var(--green-dim);color:var(--green)}
+.badge-loss{background:var(--red-dim);color:var(--red)}
+.signal-card{text-align:center}
+.signal-display{padding:12px 0}
+.signal-icon{font-size:24px;margin-bottom:4px}
+.signal-text{font-size:20px;font-weight:700;letter-spacing:3px}
+.signal-text.buy-yes{color:var(--green)}.signal-text.buy-no{color:var(--red)}.signal-text.hold{color:var(--yellow)}
+.signal-sub{font-size:10px;color:var(--text-muted);margin-top:4px}
+.signal-market{font-size:10px;color:var(--text-secondary);margin-top:8px;padding:0 8px;word-break:break-word}
+.confidence-bar-wrap{margin-top:8px;text-align:left}
+.confidence-bar{width:100%;height:6px;background:#1f2937;border-radius:3px;margin:4px 0;overflow:hidden}
+.confidence-fill{height:100%;background:linear-gradient(90deg,var(--yellow),var(--green));border-radius:3px;transition:width .5s ease}
+.confidence-value{text-align:right;font-size:12px;font-weight:600;color:var(--text-secondary)}
+.status-grid{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
+.status-row{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--text-secondary)}
+.status-dot{width:8px;height:8px;border-radius:50%;background:var(--yellow)}
+.status-dot.online{background:var(--green);box-shadow:0 0 6px var(--green)}.status-dot.offline{background:var(--red)}
+.phase-display,.countdown-display,.mode-display{margin-top:8px;text-align:center}
+.phase-text{font-size:14px;font-weight:700;color:var(--cyan);letter-spacing:2px;margin-top:4px}
+.phase-text.collecting{color:var(--blue)}.phase-text.debating{color:var(--purple)}.phase-text.judging{color:var(--yellow)}.phase-text.executing{color:var(--green)}.phase-text.sleeping{color:var(--text-muted)}
+.countdown{font-size:22px;font-weight:700;color:var(--text-primary);margin-top:4px;font-variant-numeric:tabular-nums}
+.mode-badge{display:inline-block;padding:4px 12px;border-radius:4px;font-size:12px;font-weight:700;letter-spacing:1px;margin-top:4px;background:#1e3a5f;color:var(--blue)}
+.mode-badge.live{background:var(--green-dim);color:var(--green)}
+.progress-info{font-size:11px;color:var(--text-muted);text-align:center;margin-top:6px}
+.market-odds{display:flex;flex-direction:column;gap:8px}
+.odds-item{font-size:10px}
+.odds-label{color:var(--text-secondary);margin-bottom:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.odds-bar{display:flex;height:14px;border-radius:3px;overflow:hidden}
+.odds-yes{background:var(--green);display:flex;align-items:center;justify-content:center;font-size:8px;font-weight:700;color:#fff;min-width:25px}
+.odds-no{background:var(--red);display:flex;align-items:center;justify-content:center;font-size:8px;font-weight:700;color:#fff;min-width:25px}
+.empty-state{color:var(--text-muted);text-align:center;padding:12px;font-size:11px;font-style:italic}
+canvas{max-width:100%}
+/* Debate Convergence Graph */
+.debate-panel{min-height:280px;position:relative}
+.debate-market{font-size:11px;color:var(--cyan);margin-bottom:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.debate-status{font-size:9px;color:var(--text-muted);margin-bottom:8px;letter-spacing:.5px}
+.debate-status .active-label{color:var(--purple);font-weight:700;animation:glow 2s infinite}
+.debate-graph-wrap{position:relative;width:100%;height:220px;margin-bottom:8px}
+.debate-graph-wrap canvas{width:100%;height:100%}
+.debate-legend{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.legend-item{display:flex;align-items:center;gap:3px;font-size:9px;color:var(--text-muted);cursor:pointer;transition:opacity .2s}
+.legend-item:hover{opacity:.7}
+.legend-dot{width:6px;height:6px;border-radius:50%}
+.convergence-badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:700;margin-left:8px;animation:slideIn .5s ease}
+.convergence-badge.high{background:#065f46;color:#34d399}
+.convergence-badge.mid{background:#78350f;color:#fbbf24}
+.convergence-badge.low{background:#7f1d1d;color:#fca5a5}
+.outlier-panel{margin-top:6px;padding:6px 8px;background:linear-gradient(135deg,#1a1520,#0f0a1a);border:1px solid #2d1f3d;border-radius:6px;font-size:10px;animation:slideIn .3s ease}
+.outlier-title{color:#a78bfa;font-weight:700;font-size:9px;letter-spacing:1px;margin-bottom:4px}
+.outlier-item{color:var(--text-secondary);margin-bottom:3px;line-height:1.3}
+.outlier-item b{color:#f59e0b}
+.evidence-panel{margin-top:4px;padding:4px 8px;background:#0a1520;border:1px solid #1e3a5f;border-radius:4px;font-size:9px;color:var(--text-muted);animation:slideIn .3s ease}
+.evidence-panel b{color:var(--cyan)}
+/* Position Debate Hover Tooltip */
+.debate-tooltip{position:fixed;z-index:9999;pointer-events:none;background:#111827;border:1px solid #3b82f6;border-radius:10px;box-shadow:0 8px 32px rgba(0,0,0,0.7);padding:12px;width:380px;opacity:0;transition:opacity .15s ease;overflow:hidden}
+.debate-tooltip.visible{opacity:1}
+.debate-tooltip::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,#8b5cf6,#06b6d4,#10b981)}
+.debate-tooltip .tt-header{font-size:10px;color:var(--cyan);font-weight:700;margin-bottom:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.debate-tooltip .tt-canvas-wrap{width:100%;height:160px;position:relative}
+.debate-tooltip .tt-canvas-wrap canvas{width:100%;height:100%}
+.debate-tooltip .tt-legend{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.debate-tooltip .tt-legend-item{display:flex;align-items:center;gap:2px;font-size:8px;color:var(--text-muted)}
+.debate-tooltip .tt-legend-dot{width:5px;height:5px;border-radius:50%;flex-shrink:0}
+.debate-tooltip .tt-stats{display:flex;gap:12px;margin-top:6px;font-size:9px;color:var(--text-secondary)}
+.debate-tooltip .tt-stats b{color:var(--text-primary)}
+.debate-tooltip .tt-no-data{color:var(--text-muted);font-size:10px;text-align:center;padding:30px 0}
+#posBody tr{cursor:pointer;transition:background .15s}
+#posBody tr:hover{background:rgba(59,130,246,0.08)}
+/* Balance Equity Curve */
+.equity-card{position:relative;overflow:hidden}
+.equity-card::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,var(--purple),var(--cyan),var(--green));opacity:.5}
+.equity-header{display:flex;align-items:center;justify-content:space-between}
+.equity-value{font-size:28px;font-weight:700;transition:all .5s;line-height:1}
+.equity-value.pos{color:var(--green)}.equity-value.neg{color:var(--red)}
+.equity-sub{display:flex;gap:16px;margin-top:6px;font-size:11px}
+.equity-sub span{display:flex;align-items:center;gap:4px}
+.equity-sub .delta{font-weight:700;font-size:12px}
+.equity-sub .delta.pos{color:var(--green)}.equity-sub .delta.neg{color:var(--red)}
+.equity-graph{position:relative;width:100%;height:140px;margin-top:8px}
+.equity-graph canvas{width:100%;height:100%}
+.equity-markers{display:flex;justify-content:space-between;margin-top:4px;font-size:8px;color:var(--text-muted)}
+.view-switcher{display:flex;gap:2px;background:#0d1117;border-radius:4px;padding:2px}
+.view-btn{background:transparent;border:none;color:var(--text-muted);font-size:10px;font-weight:700;padding:3px 8px;border-radius:3px;cursor:pointer;font-family:inherit;letter-spacing:.5px;transition:all .2s}
+.view-btn:hover{color:var(--text-primary);background:#1f2937}
+.view-btn.active{background:var(--purple);color:#fff}
+/* Win/Loss streak */
+.streak-bar{display:flex;gap:2px;margin-top:8px}
+.streak-dot{width:16px;height:16px;border-radius:3px;font-size:8px;display:flex;align-items:center;justify-content:center;font-weight:700;color:#fff}
+.streak-dot.w{background:var(--green)}.streak-dot.l{background:var(--red)}
+@media(max-width:1200px){.grid{grid-template-columns:1fr}.top-bar-stats{display:none}}
+::-webkit-scrollbar{width:5px;height:5px}::-webkit-scrollbar-track{background:var(--bg)}::-webkit-scrollbar-thumb{background:var(--card-border);border-radius:3px}::-webkit-scrollbar-thumb:hover{background:var(--text-muted)}
+    </style>
+</head>
+<body>
+    <header class="top-bar">
+        <div class="top-bar-left">
+            <span class="live-badge" id="liveBadge">LIVE</span>
+            <span class="brand">MIROFISH</span>
+            <span class="subtitle">POLYMARKET ORACLE</span>
+        </div>
+        <div class="top-bar-stats">
+            <span>BALANCE <b id="topBalance" class="neu">$--</b></span>
+            <span>PNL <b id="topPnl" class="neu">$0</b></span>
+            <span>TRADES <b id="topTrades" class="neu">0</b></span>
+            <span>WIN RATE <b id="topWinRate" class="neu">0%</b></span>
+            <span>ROI <b id="topRoi" class="neu">0%</b></span>
+            <span>CYCLE <b id="topCycle" class="neu">0</b></span>
+        </div>
+        <div class="top-bar-right">
+            <a href="#" onclick="window.open('/static/simulate.html?token='+encodeURIComponent(DASH_TOKEN),'mf_sim','width=1300,height=900');return false" style="color:var(--purple);font-size:11px;font-weight:700;text-decoration:none;padding:4px 10px;border:1px solid var(--purple);border-radius:4px;transition:all .2s" onmouseover="this.style.background='rgba(139,92,246,0.1)'" onmouseout="this.style.background='transparent'">⚡ SIMULATOR</a>
+            <span class="clock" id="clock"></span>
+        </div>
+    </header>
+
+    <div class="grid">
+        <!-- Left Column -->
+        <div class="col-left">
+            <div class="card">
+                <div class="card-header">VIRTUAL PORTFOLIO</div>
+                <div class="big-number" id="totalBalance">$--.--</div>
+                <div class="label">VIRTUAL BALANCE</div>
+                <div id="roiBadge" class="roi-badge neu">ROI: 0%</div>
+                <div class="stats-grid">
+                    <div><span class="label">UNREALIZED PNL</span><span class="value" id="unrealizedPnl">$0</span></div>
+                    <div><span class="label">REALIZED PNL</span><span class="value" id="realizedPnl">$0</span></div>
+                    <div><span class="label">OPEN POS</span><span class="value" id="openPos">0</span></div>
+                    <div><span class="label">RESOLVED</span><span class="value" id="resolvedPos">0</span></div>
+                    <div><span class="label">WIN RATE</span><span class="value" id="winRate">-</span></div>
+                    <div><span class="label">EXPOSURE</span><span class="value" id="totalVolume">$0</span></div>
+                </div>
+                <div class="label" style="margin-top:12px">TOTAL PNL (REALIZED + UNREALIZED)</div>
+                <div id="totalPnlDisplay" style="font-size:18px;font-weight:700;color:var(--text-primary)">$0.00</div>
+            </div>
+
+            <!-- Agent Leaderboard -->
+            <div class="card">
+                <div class="card-header">AGENT LEADERBOARD</div>
+                <div id="agentLeaderboard" style="font-size:11px">
+                    <div class="empty-state">Collecting data...</div>
+                </div>
+            </div>
+
+            <!-- Oracle Status -->
+            <div class="card">
+                <div class="card-header">ORACLE STATUS</div>
+                <div class="status-grid">
+                    <div class="status-row">
+                        <span class="status-dot" id="apiDot"></span>
+                        <span>GAMMA API</span>
+                        <span id="apiStatus" style="margin-left:auto;font-size:10px;font-weight:600">CONNECTING</span>
+                    </div>
+                    <div class="status-row">
+                        <span class="status-dot" id="wsDot"></span>
+                        <span>WEBSOCKET</span>
+                        <span id="wsStatus" style="margin-left:auto;font-size:10px;font-weight:600">CONNECTING</span>
+                    </div>
+                </div>
+                <div class="phase-display">
+                    <div class="label">CURRENT PHASE</div>
+                    <div class="phase-text" id="phaseText">STARTING</div>
+                </div>
+                <div class="progress-info" id="progressInfo"></div>
+                <div class="countdown-display">
+                    <div class="label">NEXT CYCLE</div>
+                    <div class="countdown" id="countdown">--:--</div>
+                </div>
+                <div class="mode-display">
+                    <div class="label">MODE</div>
+                    <div class="mode-badge" id="modeBadge">SIMULATION</div>
+                </div>
+                <div style="margin-top:8px;display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:10px">
+                    <div><span style="color:var(--text-muted)">SESSION</span> <span id="sessionNum" style="color:var(--cyan);font-weight:700">#1</span></div>
+                    <div><span style="color:var(--text-muted)">CYCLES</span> <span id="totalCycles" style="color:var(--text-primary);font-weight:700">0</span></div>
+                    <div><span style="color:var(--text-muted)">TRADES</span> <span id="totalTrades" style="color:var(--text-primary);font-weight:700">0</span></div>
+                    <div><span style="color:var(--text-muted)">UPTIME</span> <span id="uptimeDisplay" style="color:var(--text-primary);font-weight:700">0m</span></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Center Column -->
+        <div class="col-center">
+            <!-- MiroFish Debate Visualization -->
+            <div class="card debate-panel">
+                <div class="card-header" style="display:flex;align-items:center;justify-content:space-between">
+                    <span>MIROFISH DEBATE</span>
+                    <div style="display:flex;align-items:center;gap:4px">
+                        <span id="convergenceBadge"></span>
+                        <div class="view-switcher" id="debateViewSwitcher">
+                            <button class="view-btn active" data-view="convergence" onclick="setDebateView('convergence')" title="Convergence Lines">&#9473;</button>
+                            <button class="view-btn" data-view="bars" onclick="setDebateView('bars')" title="Bar Chart">&#9610;</button>
+                            <button class="view-btn" data-view="radar" onclick="setDebateView('radar')" title="Radar Chart">&#9678;</button>
+                            <button class="view-btn" data-view="heatmap" onclick="setDebateView('heatmap')" title="Heatmap">&#9639;</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="debate-market" id="debateMarket">Waiting for debate...</div>
+                <div class="debate-status" id="debateStatus"></div>
+                <div class="debate-graph-wrap">
+                    <canvas id="debateCanvas"></canvas>
+                </div>
+                <div class="debate-legend" id="debateLegend">
+                    <div class="legend-item"><div class="legend-dot" style="background:var(--cyan)"></div>MKT Price</div>
+                    <div class="legend-item"><div class="legend-dot" style="background:var(--yellow)"></div>Consensus</div>
+                </div>
+                <div id="debateExtra"></div>
+            </div>
+
+            <!-- Equity Curve -->
+            <div class="card equity-card">
+                <div class="card-header" style="display:flex;align-items:center;justify-content:space-between">
+                    <span>EQUITY CURVE</span>
+                    <div class="view-switcher" id="equityRangeSwitcher">
+                        <button class="view-btn" data-range="10" onclick="setEquityRange(10)">10</button>
+                        <button class="view-btn" data-range="30" onclick="setEquityRange(30)">30</button>
+                        <button class="view-btn" data-range="50" onclick="setEquityRange(50)">50</button>
+                        <button class="view-btn active" data-range="0" onclick="setEquityRange(0)">ALL</button>
+                    </div>
+                </div>
+                <div class="equity-header">
+                    <div>
+                        <div class="equity-value pos" id="eqValue">$500.00</div>
+                        <div class="equity-sub">
+                            <span>PNL <span class="delta pos" id="eqDelta">+$0.00</span></span>
+                            <span>ROI <span class="delta pos" id="eqRoi">+0.0%</span></span>
+                            <span>High <span style="color:var(--green)" id="eqHigh">$500</span></span>
+                            <span>Low <span style="color:var(--red)" id="eqLow">$500</span></span>
+                        </div>
+                    </div>
+                </div>
+                <div class="equity-graph">
+                    <canvas id="equityCanvas"></canvas>
+                </div>
+                <div class="equity-markers" id="equityMarkers"></div>
+            </div>
+
+            <!-- Open Positions -->
+            <div class="card">
+                <div class="card-header">OPEN POSITIONS (MARK-TO-MARKET)</div>
+                <div class="table-wrap" style="max-height:180px">
+                    <table class="data-table" id="posTable">
+                        <thead><tr>
+                            <th>MARKET</th><th>DIR</th><th>ENTRY</th><th>CURRENT</th><th>SIZE</th><th>UNRL PNL</th><th>STATUS</th>
+                        </tr></thead>
+                        <tbody id="posBody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Recent Trades -->
+            <div class="card">
+                <div class="card-header">TRADE LOG</div>
+                <div class="table-wrap">
+                    <table class="data-table" id="tradesTable">
+                        <thead>
+                            <tr>
+                                <th>TIME</th>
+                                <th>MARKET</th>
+                                <th>DIR</th>
+                                <th>P_SWARM</th>
+                                <th>MKT PRICE</th>
+                                <th>EDGE</th>
+                                <th>SIZE</th>
+                                <th>JUDGE</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tradesBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Column -->
+        <div class="col-right">
+            <!-- Claude Signal -->
+            <div class="card signal-card">
+                <div class="card-header">CLAUDE SIGNAL</div>
+                <div class="signal-display" id="signalDisplay">
+                    <div class="signal-icon" id="signalIcon">&#9650;</div>
+                    <div class="signal-text hold" id="signalText">HOLD</div>
+                    <div class="signal-sub" id="signalSub">Waiting for first cycle</div>
+                </div>
+                <div class="confidence-bar-wrap">
+                    <div class="label">CONFIDENCE</div>
+                    <div class="confidence-bar"><div class="confidence-fill" id="confidenceFill" style="width:0%"></div></div>
+                    <div class="confidence-value" id="confidenceValue">0%</div>
+                </div>
+                <div class="signal-market" id="signalMarket"></div>
+            </div>
+
+            <!-- Market Odds -->
+            <div class="card">
+                <div class="card-header">SCANNED MARKETS</div>
+                <div id="marketOdds" class="market-odds">
+                    <div class="empty-state">Waiting for data</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+// ============ AUTH TOKEN ============
+// Token from URL param (?token=xxx) or sessionStorage (not localStorage — more secure)
+const _urlToken=new URLSearchParams(location.search).get('token')||'';
+let DASH_TOKEN=_urlToken||sessionStorage.getItem('mf_token')||localStorage.getItem('mf_token')||'';
+
+// Save token to both storages for persistence
+if(DASH_TOKEN){sessionStorage.setItem('mf_token',DASH_TOKEN);localStorage.setItem('mf_token',DASH_TOKEN)}
+
+// Clean token from URL bar (keep it in storage)
+if(_urlToken){history.replaceState(null,'',location.pathname)}
+
+// If no token found, try a test fetch. If 401, prompt user for token.
+async function ensureAuth(){
+if(DASH_TOKEN){return}
+try{const r=await fetch('/api/status');if(r.status===401){
+const t=prompt('Dashboard token required:');
+if(t){DASH_TOKEN=t.trim();sessionStorage.setItem('mf_token',DASH_TOKEN);localStorage.setItem('mf_token',DASH_TOKEN);
+location.reload();}
+}}catch(e){/* no auth needed or server down */}
+}
+// Helper: authenticated fetch
+function authFetch(url,opts={}){
+if(!opts.headers)opts.headers={};
+if(DASH_TOKEN)opts.headers['Authorization']='Bearer '+DASH_TOKEN;
+return fetch(url,opts);
+}
+
+// ============ XSS SANITIZER ============
+function esc(s){if(!s)return'';return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
+
+let ws=null,reconnectDelay=5000,countdownInterval=null,nextCycleTime=null,marketOddsData=[];
+let positionsMap={};
+
+// ============ POLYFILL: roundRect for older browsers ============
+if(!CanvasRenderingContext2D.prototype.roundRect){
+CanvasRenderingContext2D.prototype.roundRect=function(x,y,w,h,r){
+if(!Array.isArray(r))r=[r||0];
+const tl=r[0]||0,tr=r[1]!==undefined?r[1]:tl,br=r[2]!==undefined?r[2]:tl,bl=r[3]!==undefined?r[3]:tr;
+this.moveTo(x+tl,y);this.lineTo(x+w-tr,y);this.quadraticCurveTo(x+w,y,x+w,y+tr);
+this.lineTo(x+w,y+h-br);this.quadraticCurveTo(x+w,y+h,x+w-br,y+h);
+this.lineTo(x+bl,y+h);this.quadraticCurveTo(x,y+h,x,y+h-bl);
+this.lineTo(x,y+tl);this.quadraticCurveTo(x,y,x+tl,y);return this;
+};}
+
+// ============ AGENT COLOR CONFIG ============
+const AGENT_HEX={DataAnalyst:'#3b82f6',CalibrationExpert:'#8b5cf6',RiskAssessor:'#ef4444',EdgeHunter:'#10b981',Contrarian:'#f59e0b',CryptoAnalyst:'#f97316',NewsTrader:'#ec4899',MarketMaker:'#14b8a6'};
+const AGENT_CSS={DataAnalyst:'data',CalibrationExpert:'calib',RiskAssessor:'risk',EdgeHunter:'edge',Contrarian:'contr',CryptoAnalyst:'crypto',NewsTrader:'news',MarketMaker:'mm'};
+
+// ============ EQUITY DATA ============
+// v2: force clear stale $500-based cache from previous versions
+if(!localStorage.getItem('mf_cache_v2')){localStorage.removeItem('mf_equity');localStorage.setItem('mf_cache_v2','1')}
+const _savedEq=JSON.parse(localStorage.getItem('mf_equity')||'null');
+const equityHistory=_savedEq||{labels:[],balances:[],pnls:[]};
+let eqHigh=equityHistory.balances.length?Math.max(...equityHistory.balances):0;
+let eqLow=equityHistory.balances.length?Math.min(...equityHistory.balances):0;
+
+// ============ DEBATE STATE (persists in localStorage until next debate) ============
+let debateData=JSON.parse(localStorage.getItem('mf_debate')||'null');
+let debateAnimProgress=debateData?1:0;
+let debateAnimFrame=null;
+let debateViewMode='convergence'; // convergence, bars, radar, heatmap
+let equityRange=0; // 0=all, 10, 30, 50
+
+// ============ WEBSOCKET ============
+function connectWS(){const p=location.protocol==='https:'?'wss:':'ws:';const tkParam=DASH_TOKEN?`?token=${encodeURIComponent(DASH_TOKEN)}`:'';try{ws=new WebSocket(`${p}//${location.host}/ws${tkParam}`)}catch(e){updateConnectionStatus(false);setTimeout(connectWS,reconnectDelay);reconnectDelay=Math.min(reconnectDelay*2,60000);return}
+ws.onopen=()=>{reconnectDelay=5000;updateConnectionStatus(true);loadInitialData()};
+ws.onclose=()=>{updateConnectionStatus(false);setTimeout(connectWS,reconnectDelay);reconnectDelay=Math.min(reconnectDelay*2,60000)};
+ws.onerror=()=>{try{ws.close()}catch(e){}};
+ws.onmessage=(ev)=>{try{const m=JSON.parse(ev.data);switch(m.type){case'trade_update':handleTradeUpdate(m.data);break;case'pnl_update':handlePnlUpdate(m.data);break;case'signal_update':handleSignalUpdate(m.data);break;case'status_update':handleStatusUpdate(m.data);break;case'debate_update':handleDebateUpdate(m.data);break;case'position_update':handlePositionUpdate(m.data);break}}catch(e){}}}
+
+function updateConnectionStatus(c){const b=document.getElementById('liveBadge'),wd=document.getElementById('wsDot'),ws2=document.getElementById('wsStatus');
+if(c){b.className='live-badge connected';b.textContent='LIVE';wd.className='status-dot online';ws2.textContent='CONNECTED'}
+else{b.className='live-badge disconnected';b.textContent='OFFLINE';wd.className='status-dot offline';ws2.textContent='DISCONNECTED'}}
+
+function handleTradeUpdate(d){addTradeRow(d);if(d.market_question&&d.market_price)updateMarketOdds(d.market_question,d.market_price,d.direction)}
+
+function addTradeRow(t){
+const tb=document.getElementById('tradesBody'),r=document.createElement('tr');
+const tm=t.timestamp?new Date(t.timestamp).toLocaleTimeString():'--';
+const q=(t.market_question||'').substring(0,30);
+const dir=t.direction||'PASS';
+const ps=t.p_swarm?(t.p_swarm*100).toFixed(1)+'%':'--';
+const mp=t.market_price?(t.market_price*100).toFixed(1)+'%':'--';
+const ed=t.edge?(t.edge*100).toFixed(1)+'%':'--';
+const sz=t.position_size_usd?'$'+t.position_size_usd.toFixed(2):'--';
+const judge=t.claude_decision||'--';
+let dc='badge-pass';if(dir==='BUY_YES')dc='badge-yes';else if(dir==='BUY_NO')dc='badge-no';
+let jc='badge-pass';if(judge==='TRADE')jc='badge-win';else if(judge==='PASS')jc='badge-loss';
+r.innerHTML=`<td>${esc(tm)}</td><td title="${esc(t.market_question)}">${esc(q)}</td><td><span class="badge ${dc}">${esc(dir.replace('BUY_',''))}</span></td><td>${esc(ps)}</td><td>${esc(mp)}</td><td>${esc(ed)}</td><td>${esc(sz)}</td><td><span class="badge ${jc}">${esc(judge)}</span></td>`;
+r.style.animation='slideIn .3s ease';
+tb.insertBefore(r,tb.firstChild);while(tb.children.length>50)tb.removeChild(tb.lastChild);
+}
+
+// ============ PNL / BALANCE ============
+function handlePnlUpdate(d){
+const pnl=d.total_pnl||0;
+const uPnl=d.unrealized_pnl||0,rPnl=d.realized_pnl||0;
+const bal=d.virtual_balance!=null?d.virtual_balance:0,roi=d.roi_pct||0;
+const openP=d.open_positions||0,resolvedP=d.resolved_positions||0;
+const wins=d.wins||0,losses=d.losses||0,wr=d.win_rate||0;
+const exposure=d.open_exposure||d.total_volume||0;
+const neg=pnl<0;
+
+const balEl=document.getElementById('totalBalance');
+balEl.textContent='$'+bal.toFixed(2);
+balEl.className='big-number flash'+(neg?' negative':'');
+setTimeout(()=>balEl.classList.remove('flash'),500);
+document.getElementById('topBalance').textContent='$'+bal.toFixed(0);
+document.getElementById('topBalance').className=pnl>=0?'pos':'neg';
+
+document.getElementById('topPnl').textContent=formatPnl(pnl);
+document.getElementById('topPnl').className=neg?'neg':'pos';
+
+document.getElementById('unrealizedPnl').textContent=formatPnl(uPnl);
+document.getElementById('unrealizedPnl').className='value '+(uPnl>=0?'pos':'neg');
+document.getElementById('realizedPnl').textContent=formatPnl(rPnl);
+document.getElementById('realizedPnl').className='value '+(rPnl>=0?'pos':'neg');
+
+document.getElementById('openPos').textContent=openP;
+document.getElementById('resolvedPos').textContent=resolvedP+(wins+losses>0?' ('+wins+'W/'+losses+'L)':'');
+document.getElementById('winRate').textContent=resolvedP>0?(wr*100).toFixed(0)+'%':'--';
+document.getElementById('topWinRate').textContent=resolvedP>0?(wr*100).toFixed(0)+'%':'--';
+document.getElementById('topTrades').textContent=openP+resolvedP;
+document.getElementById('totalVolume').textContent='$'+exposure.toFixed(0);
+
+const roiStr=(roi>=0?'+':'')+roi.toFixed(1)+'%';
+document.getElementById('roiBadge').textContent='ROI: '+roiStr;
+document.getElementById('roiBadge').className='roi-badge '+(roi>=0?'pos':'neg');
+document.getElementById('topRoi').textContent=roiStr;
+document.getElementById('topRoi').className=roi>=0?'pos':'neg';
+
+document.getElementById('totalPnlDisplay').textContent=formatPnl(pnl);
+document.getElementById('totalPnlDisplay').style.color=pnl>=0?'var(--green)':'var(--red)';
+
+if(d.session_count)document.getElementById('sessionNum').textContent='#'+d.session_count;
+if(d.total_cycles)document.getElementById('totalCycles').textContent=d.total_cycles;
+if(d.total_trades)document.getElementById('totalTrades').textContent=d.total_trades;
+
+// Update equity curve
+updateEquityCurve(bal, pnl, roi);
+loadAgentStats();
+}
+
+// ============ EQUITY CURVE (beautiful animated) ============
+function updateEquityCurve(bal, pnl, roi){
+const now=new Date().toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit'});
+equityHistory.labels.push(now);
+equityHistory.balances.push(bal);
+equityHistory.pnls.push(pnl);
+if(equityHistory.labels.length>200){equityHistory.labels.shift();equityHistory.balances.shift();equityHistory.pnls.shift()}
+eqHigh=Math.max(eqHigh,...equityHistory.balances);
+eqLow=Math.min(eqLow,...equityHistory.balances);
+try{localStorage.setItem('mf_equity',JSON.stringify(equityHistory))}catch(e){}
+
+document.getElementById('eqValue').textContent='$'+bal.toFixed(2);
+document.getElementById('eqValue').className='equity-value '+(pnl>=0?'pos':'neg');
+document.getElementById('eqDelta').textContent=formatPnl(pnl);
+document.getElementById('eqDelta').className='delta '+(pnl>=0?'pos':'neg');
+document.getElementById('eqRoi').textContent=(roi>=0?'+':'')+roi.toFixed(1)+'%';
+document.getElementById('eqRoi').className='delta '+(roi>=0?'pos':'neg');
+document.getElementById('eqHigh').textContent='$'+eqHigh.toFixed(0);
+document.getElementById('eqLow').textContent='$'+eqLow.toFixed(0);
+
+drawEquityChart();
+}
+
+function drawEquityChart(){
+const cv=document.getElementById('equityCanvas');
+const c=cv.getContext('2d');
+const w=cv.width=cv.offsetWidth*2;
+const h=cv.height=(cv.offsetHeight||140)*2;
+c.scale(2,2);
+const dw=w/2,dh=h/2;
+// Apply range filter
+const allD=equityHistory.balances;
+const allL=equityHistory.labels;
+const sliceStart=equityRange>0?Math.max(0,allD.length-equityRange):0;
+const d=allD.slice(sliceStart);
+const labels=allL.slice(sliceStart);
+if(d.length<2){c.clearRect(0,0,dw,dh);c.fillStyle='#6b7280';c.font='11px monospace';c.textAlign='center';c.fillText('Building equity curve...',dw/2,dh/2);return}
+c.clearRect(0,0,dw,dh);
+const pad={t:12,r:10,b:20,l:50};
+const pw=pad.l,ph=pad.t,cw=dw-pad.l-pad.r,ch=dh-pad.t-pad.b;
+const min=Math.min(...d)*0.998;const max=Math.max(...d)*1.002;
+const range=max-min||1;
+const xStep=cw/(d.length-1);
+const toX=i=>pw+i*xStep;
+const toY=v=>ph+ch*(1-(v-min)/range);
+
+// Grid lines
+c.strokeStyle='#1f2937';c.lineWidth=.5;
+for(let i=0;i<5;i++){const y=ph+ch*i/4;c.beginPath();c.moveTo(pw,y);c.lineTo(pw+cw,y);c.stroke()}
+
+// Y-axis labels
+c.fillStyle='#6b7280';c.font='8px monospace';c.textAlign='right';
+for(let i=0;i<5;i++){const y=ph+ch*i/4;const v=max-range*i/4;c.fillText('$'+v.toFixed(0),pw-4,y+3)}
+
+// Starting balance line
+const startY=toY(500);
+if(startY>=ph&&startY<=ph+ch){
+c.strokeStyle='#374151';c.lineWidth=.5;c.setLineDash([3,3]);c.beginPath();c.moveTo(pw,startY);c.lineTo(pw+cw,startY);c.stroke();c.setLineDash([]);
+c.fillStyle='#4b5563';c.font='7px monospace';c.textAlign='left';c.fillText('$500 start',pw+4,startY-3)
+}
+
+// Gradient fill
+const lastV=d[d.length-1];
+const isPos=lastV>=500;
+const grd=c.createLinearGradient(0,ph,0,ph+ch);
+if(isPos){grd.addColorStop(0,'rgba(16,185,129,0.35)');grd.addColorStop(0.5,'rgba(16,185,129,0.1)');grd.addColorStop(1,'rgba(16,185,129,0)')}
+else{grd.addColorStop(0,'rgba(239,68,68,0)');grd.addColorStop(0.5,'rgba(239,68,68,0.1)');grd.addColorStop(1,'rgba(239,68,68,0.35)')}
+
+c.beginPath();c.moveTo(toX(0),toY(d[0]));
+for(let i=1;i<d.length;i++){
+const cx1=toX(i-0.5),cy1=toY(d[i-1]),cx2=toX(i-0.5),cy2=toY(d[i]);
+c.bezierCurveTo(cx1,cy1,cx2,cy2,toX(i),toY(d[i]));
+}
+c.lineTo(toX(d.length-1),ph+ch);c.lineTo(toX(0),ph+ch);c.closePath();c.fillStyle=grd;c.fill();
+
+// Main line
+c.beginPath();c.moveTo(toX(0),toY(d[0]));
+for(let i=1;i<d.length;i++){
+const cx1=toX(i-0.5),cy1=toY(d[i-1]),cx2=toX(i-0.5),cy2=toY(d[i]);
+c.bezierCurveTo(cx1,cy1,cx2,cy2,toX(i),toY(d[i]));
+}
+const lineGrd=c.createLinearGradient(toX(0),0,toX(d.length-1),0);
+lineGrd.addColorStop(0,isPos?'rgba(16,185,129,0.3)':'rgba(239,68,68,0.3)');
+lineGrd.addColorStop(1,isPos?'#34d399':'#f87171');
+c.strokeStyle=lineGrd;c.lineWidth=2.5;c.stroke();
+
+// Glow effect on line
+c.shadowColor=isPos?'#10b981':'#ef4444';c.shadowBlur=8;
+c.beginPath();c.moveTo(toX(0),toY(d[0]));
+for(let i=1;i<d.length;i++){
+const cx1=toX(i-0.5),cy1=toY(d[i-1]),cx2=toX(i-0.5),cy2=toY(d[i]);
+c.bezierCurveTo(cx1,cy1,cx2,cy2,toX(i),toY(d[i]));
+}
+c.strokeStyle=isPos?'rgba(16,185,129,0.4)':'rgba(239,68,68,0.4)';c.lineWidth=1;c.stroke();
+c.shadowBlur=0;
+
+// Endpoint dot with glow
+const ex=toX(d.length-1),ey=toY(lastV);
+c.beginPath();c.arc(ex,ey,5,0,Math.PI*2);c.fillStyle=isPos?'rgba(16,185,129,0.3)':'rgba(239,68,68,0.3)';c.fill();
+c.beginPath();c.arc(ex,ey,3,0,Math.PI*2);c.fillStyle=isPos?'#10b981':'#ef4444';c.fill();
+c.beginPath();c.arc(ex,ey,1.5,0,Math.PI*2);c.fillStyle='#fff';c.fill();
+
+// Value label at end
+c.fillStyle=isPos?'#10b981':'#ef4444';c.font='bold 9px monospace';c.textAlign='left';
+c.fillText('$'+lastV.toFixed(2),ex+8,ey+3);
+
+// High/Low markers
+const hiIdx=d.indexOf(Math.max(...d)),loIdx=d.indexOf(Math.min(...d));
+if(d.length>5){
+c.fillStyle='rgba(16,185,129,0.6)';c.font='7px monospace';c.textAlign='center';
+c.fillText('H',toX(hiIdx),toY(d[hiIdx])-6);
+c.fillStyle='rgba(239,68,68,0.6)';
+c.fillText('L',toX(loIdx),toY(d[loIdx])+10);
+}
+
+// X-axis time labels (uses sliced labels from line 473)
+c.fillStyle='#4b5563';c.font='7px monospace';c.textAlign='center';
+const lblStep=Math.max(1,Math.floor(labels.length/5));
+for(let i=0;i<labels.length;i+=lblStep){c.fillText(labels[i],toX(i),ph+ch+12)}
+}
+
+function handlePositionUpdate(d){positionsMap[d.market_id]=d;renderPositions()}
+function renderPositions(){
+const tb=document.getElementById('posBody');
+tb.innerHTML='';
+const positions=Object.values(positionsMap);
+if(!positions.length){tb.innerHTML='<tr><td colspan="7" class="empty-state">No open positions</td></tr>';return}
+positions.forEach(p=>{
+const r=document.createElement('tr');
+r.dataset.marketId=p.market_id||'';
+r.style.cursor='pointer';
+r.addEventListener('click',()=>{
+    const mid=p.market_id||'';
+    if(mid)window.open('/static/debate_detail.html?token='+encodeURIComponent(DASH_TOKEN)+'#'+encodeURIComponent(mid),'debate_'+mid.substring(0,12),'width=1200,height=900');
+});
+const q=(p.market_question||'').substring(0,25);
+const dir=p.direction||'?';
+const entry=(p.entry_price*100).toFixed(1)+'%';
+const cur=(p.current_price*100).toFixed(1)+'%';
+const sz='$'+p.size_usd.toFixed(2);
+const uPnl=p.unrealized_pnl||0;
+const rPnl=p.realized_pnl;
+const isResolved=p.status&&p.status.startsWith('RESOLVED');
+const pnlVal=isResolved?rPnl:uPnl;
+const pnlColor=pnlVal>=0?'var(--green)':'var(--red)';
+const pnlStr=pnlVal>=0?'+$'+pnlVal.toFixed(2):'-$'+Math.abs(pnlVal).toFixed(2);
+const dc=dir==='BUY_YES'?'badge-yes':'badge-no';
+let sc='badge-dry';
+if(p.status==='RESOLVED_WIN')sc='badge-win';
+else if(p.status==='RESOLVED_LOSS')sc='badge-loss';
+r.innerHTML=`<td title="${esc(p.market_question)}">${esc(q)}</td><td><span class="badge ${dc}">${esc(dir.replace('BUY_',''))}</span></td><td>${esc(entry)}</td><td>${esc(cur)}</td><td>${esc(sz)}</td><td style="color:${pnlColor};font-weight:600">${esc(pnlStr)}</td><td><span class="badge ${sc}">${esc(p.status||'OPEN')}</span></td>`;
+tb.appendChild(r);
+});
+}
+
+function handleSignalUpdate(d){
+const s=d.signal||'HOLD',co=d.confidence||0,re=d.reasoning||'',mk=d.market||'';
+let cls='hold',ic='&#9679;';
+if(s==='BUY_YES'){cls='buy-yes';ic='&#9650;'}else if(s==='BUY_NO'){cls='buy-no';ic='&#9660;'}
+document.getElementById('signalIcon').innerHTML=ic;
+document.getElementById('signalText').className='signal-text '+cls;
+document.getElementById('signalText').textContent=s.replace('_',' ');
+document.getElementById('signalSub').textContent=re.substring(0,80)+(d.position_size?' | $'+d.position_size.toFixed(2):'');
+document.getElementById('signalMarket').textContent=mk;
+document.getElementById('confidenceFill').style.width=co+'%';
+document.getElementById('confidenceValue').textContent=co.toFixed(0)+'%'}
+
+function handleStatusUpdate(d){
+const ph=(d.phase||'UNKNOWN').toLowerCase();
+const pt=document.getElementById('phaseText');
+pt.textContent=(d.phase||'UNKNOWN').toUpperCase();
+pt.className='phase-text '+ph;
+if(d.cycle)document.getElementById('topCycle').textContent=d.cycle;
+if(d.next_cycle_in)startCountdown(d.next_cycle_in);
+if(d.market_idx&&d.market_total){document.getElementById('progressInfo').textContent=`Market ${d.market_idx}/${d.market_total}: ${(d.market||'').substring(0,30)}`}
+else{document.getElementById('progressInfo').textContent=''}
+document.getElementById('apiDot').className='status-dot online';
+document.getElementById('apiStatus').textContent='ONLINE'}
+
+function updateMarketOdds(q,yp,dir){
+const i=marketOddsData.findIndex(m=>m.question===q);
+if(i>=0){marketOddsData[i].yesPrice=yp;marketOddsData[i].dir=dir}
+else{marketOddsData.push({question:q,yesPrice:yp,dir:dir||'HOLD'});if(marketOddsData.length>10)marketOddsData.shift()}
+renderMarketOdds()}
+
+function renderMarketOdds(){const c=document.getElementById('marketOdds');if(!marketOddsData.length){c.innerHTML='<div class="empty-state">Waiting for data</div>';return}
+c.innerHTML=marketOddsData.map(m=>{const y=(m.yesPrice*100).toFixed(0),n=(100-m.yesPrice*100).toFixed(0);
+const dBadge=m.dir&&m.dir!=='HOLD'?` <span class="badge ${m.dir==='BUY_YES'?'badge-yes':'badge-no'}">${esc(m.dir.replace('BUY_',''))}</span>`:'';
+return`<div class="odds-item"><div class="odds-label" title="${esc(m.question)}">${esc(m.question.substring(0,30))}${dBadge}</div><div class="odds-bar"><div class="odds-yes" style="width:${y}%">${y}%</div><div class="odds-no" style="width:${n}%">${n}%</div></div></div>`}).join('')}
+
+function startCountdown(s){nextCycleTime=Date.now()+s*1000;if(countdownInterval)clearInterval(countdownInterval);countdownInterval=setInterval(updateCountdown,1000);updateCountdown()}
+function updateCountdown(){const r=Math.max(0,Math.floor((nextCycleTime-Date.now())/1000)),m=Math.floor(r/60),s=r%60;document.getElementById('countdown').textContent=`${m.toString().padStart(2,'0')}:${s.toString().padStart(2,'0')}`}
+function updateClock(){document.getElementById('clock').textContent=new Date().toLocaleTimeString('en-US',{hour12:false})}
+function formatPnl(v){return(v>=0?'+$':'-$')+Math.abs(v).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}
+
+// ============ DEBATE CONVERGENCE GRAPH (animated) ============
+function setDebateView(mode){
+debateViewMode=mode;
+document.querySelectorAll('#debateViewSwitcher .view-btn').forEach(b=>b.classList.toggle('active',b.dataset.view===mode));
+renderCurrentDebateView();
+}
+
+function setEquityRange(n){
+equityRange=n;
+document.querySelectorAll('#equityRangeSwitcher .view-btn').forEach(b=>b.classList.toggle('active',parseInt(b.dataset.range)===n));
+drawEquityChart();
+}
+
+function handleDebateUpdate(d){
+debateData=d;
+try{localStorage.setItem('mf_debate',JSON.stringify(d))}catch(e){}
+debateAnimProgress=0;
+if(debateAnimFrame)cancelAnimationFrame(debateAnimFrame);
+animateDebateGraph();
+renderDebateExtras();
+}
+
+function animateDebateGraph(){
+debateAnimProgress=Math.min(1,debateAnimProgress+0.02);
+renderCurrentDebateView();
+if(debateAnimProgress<1){debateAnimFrame=requestAnimationFrame(animateDebateGraph)}
+else{debateAnimFrame=null}
+}
+
+function renderCurrentDebateView(){
+switch(debateViewMode){
+case'bars':drawDebateBars();break;
+case'radar':drawDebateRadar();break;
+case'heatmap':drawDebateHeatmap();break;
+default:drawDebateGraph(debateAnimProgress);break;
+}
+}
+
+function drawDebateGraph(progress){
+const cv=document.getElementById('debateCanvas');
+if(!cv)return;
+const c=cv.getContext('2d');
+const w=cv.width=cv.offsetWidth*2;
+const h=cv.height=(cv.offsetHeight||220)*2;
+c.scale(2,2);
+const dw=w/2,dh=h/2;
+c.clearRect(0,0,dw,dh);
+
+if(!debateData||!debateData.rounds||!debateData.rounds.length){
+c.fillStyle='#6b7280';c.font='12px monospace';c.textAlign='center';
+c.fillText('Waiting for debate data...',dw/2,dh/2);
+return;
+}
+
+const rounds=debateData.rounds;
+const numRounds=rounds.length;
+const labels=debateData.round_labels||rounds.map((_,i)=>'R'+(i+1));
+const mktPct=(debateData.market_price||0.5)*100;
+
+// Collect all agent names
+const agentNames=[...new Set(rounds.flatMap(r=>r.map(a=>a.name)))];
+
+const pad={t:20,r:16,b:30,l:40};
+const pw=pad.l,ph=pad.t,cw=dw-pad.l-pad.r,ch=dh-pad.t-pad.b;
+
+// Determine y-axis range from all probs
+let allProbs=rounds.flatMap(r=>r.map(a=>a.probability)).concat([mktPct]);
+let yMin=Math.max(0,Math.min(...allProbs)-8);
+let yMax=Math.min(100,Math.max(...allProbs)+8);
+if(yMax-yMin<20){const mid=(yMax+yMin)/2;yMin=Math.max(0,mid-15);yMax=Math.min(100,mid+15)}
+const yRange=yMax-yMin||1;
+const toX=i=>pw+i*(cw/(numRounds-1||1));
+const toY=v=>ph+ch*(1-(v-yMin)/yRange);
+
+// Grid
+c.strokeStyle='#1a2332';c.lineWidth=.5;
+for(let i=0;i<=4;i++){const y=ph+ch*i/4;c.beginPath();c.moveTo(pw,y);c.lineTo(pw+cw,y);c.stroke()}
+
+// Y-axis labels
+c.fillStyle='#4b5563';c.font='8px monospace';c.textAlign='right';
+for(let i=0;i<=4;i++){const y=ph+ch*i/4;const v=yMax-yRange*i/4;c.fillText(v.toFixed(0)+'%',pw-4,y+3)}
+
+// X-axis round labels
+c.textAlign='center';c.font='bold 8px monospace';
+for(let i=0;i<numRounds;i++){
+const x=toX(i);
+c.fillStyle='#4b5563';
+c.fillText(labels[i]||('R'+(i+1)),x,ph+ch+14);
+// Round number circle
+c.beginPath();c.arc(x,ph+ch+22,6,0,Math.PI*2);c.fillStyle='#1f2937';c.fill();
+c.fillStyle='#9ca3af';c.font='7px monospace';c.textAlign='center';
+c.fillText(''+(i+1),x,ph+ch+24.5);
+c.font='bold 8px monospace';
+}
+
+// Market price line (horizontal dashed)
+const mktY=toY(mktPct);
+c.strokeStyle='rgba(6,182,212,0.4)';c.lineWidth=1;c.setLineDash([4,4]);
+c.beginPath();c.moveTo(pw,mktY);c.lineTo(pw+cw,mktY);c.stroke();c.setLineDash([]);
+c.fillStyle='#06b6d4';c.font='bold 8px monospace';c.textAlign='left';
+c.fillText('MKT '+mktPct.toFixed(0)+'%',pw+cw+2,mktY+3);
+
+// Draw each agent's convergence line
+const visibleRounds=Math.min(numRounds,Math.ceil(progress*numRounds+0.5));
+const subProgress=progress*numRounds-Math.floor(progress*numRounds);
+
+agentNames.forEach(name=>{
+const color=AGENT_HEX[name]||'#888';
+const points=[];
+for(let r=0;r<visibleRounds;r++){
+const agent=rounds[r].find(a=>a.name===name);
+if(agent)points.push({x:toX(r),y:toY(agent.probability),prob:agent.probability,round:r})
+}
+if(points.length<1)return;
+
+// Line with smooth curves
+c.beginPath();
+c.moveTo(points[0].x,points[0].y);
+for(let i=1;i<points.length;i++){
+// For last point in animation, interpolate position
+let targetY=points[i].y;
+if(i===points.length-1&&progress<1&&points.length===visibleRounds){
+const prevY=points[i-1].y;
+targetY=prevY+(targetY-prevY)*Math.min(1,subProgress*2);
+}
+const cx1=(points[i-1].x+points[i].x)/2;
+c.bezierCurveTo(cx1,points[i-1].y,cx1,targetY,points[i].x,targetY);
+}
+c.strokeStyle=color;c.lineWidth=2;c.globalAlpha=0.85;c.stroke();c.globalAlpha=1;
+
+// Dots at each round
+points.forEach((p,i)=>{
+const isLast=i===points.length-1;
+const radius=isLast?4:2.5;
+c.beginPath();c.arc(p.x,p.y,radius,0,Math.PI*2);
+c.fillStyle=color;c.fill();
+if(isLast){
+c.beginPath();c.arc(p.x,p.y,1.5,0,Math.PI*2);c.fillStyle='#fff';c.fill();
+// Value label on last point
+c.fillStyle=color;c.font='bold 8px monospace';c.textAlign='left';
+c.fillText(p.prob.toFixed(0)+'%',p.x+6,p.y+3);
+}
+});
+});
+
+// Consensus line (median per round)
+if(numRounds>1){
+c.beginPath();
+for(let r=0;r<visibleRounds;r++){
+const probs=rounds[r].map(a=>a.probability).sort((a,b)=>a-b);
+const med=probs[Math.floor(probs.length/2)];
+const x=toX(r),y=toY(med);
+if(r===0)c.moveTo(x,y);else{
+const prevProbs=rounds[r-1].map(a=>a.probability).sort((a,b)=>a-b);
+const prevMed=prevProbs[Math.floor(prevProbs.length/2)];
+const cx1=(toX(r-1)+x)/2;
+c.bezierCurveTo(cx1,toY(prevMed),cx1,y,x,y);
+}
+}
+c.strokeStyle='#fbbf24';c.lineWidth=3;c.setLineDash([6,3]);c.globalAlpha=0.7;c.stroke();c.setLineDash([]);c.globalAlpha=1;
+}
+
+updateDebateStatus();updateDebateLegend(agentNames);
+}
+
+// ============ BAR CHART VIEW ============
+function drawDebateBars(){
+const cv=document.getElementById('debateCanvas');if(!cv)return;
+const c=cv.getContext('2d');
+const w=cv.width=cv.offsetWidth*2;const h=cv.height=(cv.offsetHeight||220)*2;
+c.scale(2,2);const dw=w/2,dh=h/2;c.clearRect(0,0,dw,dh);
+if(!debateData||!debateData.rounds||!debateData.rounds.length){c.fillStyle='#6b7280';c.font='12px monospace';c.textAlign='center';c.fillText('Waiting for debate data...',dw/2,dh/2);return}
+
+const rounds=debateData.rounds;const lastRound=rounds[rounds.length-1];
+const mktPct=(debateData.market_price||0.5)*100;
+const agentNames=[...new Set(rounds.flatMap(r=>r.map(a=>a.name)))];
+const pad={t:20,r:10,b:25,l:40};
+const cw2=dw-pad.l-pad.r,ch2=dh-pad.t-pad.b;
+const barW=Math.min(30,cw2/agentNames.length-6);
+
+// Y axis
+c.fillStyle='#4b5563';c.font='8px monospace';c.textAlign='right';
+for(let i=0;i<=4;i++){const y=pad.t+ch2*i/4;const v=100-25*i;
+c.fillText(v+'%',pad.l-4,y+3);c.strokeStyle='#1a2332';c.lineWidth=.5;c.beginPath();c.moveTo(pad.l,y);c.lineTo(pad.l+cw2,y);c.stroke()}
+
+// Market price line
+const mktY=pad.t+ch2*(1-mktPct/100);
+c.strokeStyle='rgba(6,182,212,0.5)';c.lineWidth=1;c.setLineDash([4,4]);c.beginPath();c.moveTo(pad.l,mktY);c.lineTo(pad.l+cw2,mktY);c.stroke();c.setLineDash([]);
+
+// Bars for each agent (last round, with ghost of first round)
+agentNames.forEach((name,i)=>{
+const x=pad.l+10+i*(cw2/agentNames.length);
+const color=AGENT_HEX[name]||'#888';
+const firstAgent=rounds[0].find(a=>a.name===name);
+const lastAgent=lastRound.find(a=>a.name===name);
+if(!lastAgent)return;
+
+// Ghost bar (round 1)
+if(firstAgent){
+const gh=ch2*(firstAgent.probability/100);
+c.fillStyle=color+'30';
+c.fillRect(x,pad.t+ch2-gh,barW,gh);
+}
+// Solid bar (final round)
+const bh=ch2*(lastAgent.probability/100);
+c.fillStyle=color+'cc';
+const barY=pad.t+ch2-bh;
+// Rounded top
+c.beginPath();c.roundRect(x,barY,barW,bh,[3,3,0,0]);c.fill();
+
+// Value label
+c.fillStyle=color;c.font='bold 8px monospace';c.textAlign='center';
+c.fillText(lastAgent.probability.toFixed(0)+'%',x+barW/2,barY-4);
+// Name
+c.fillStyle='#6b7280';c.font='7px monospace';
+c.fillText(name.substring(0,5),x+barW/2,pad.t+ch2+12);
+});
+
+updateDebateStatus();updateDebateLegend(agentNames);
+}
+
+// ============ RADAR CHART VIEW ============
+function drawDebateRadar(){
+const cv=document.getElementById('debateCanvas');if(!cv)return;
+const c=cv.getContext('2d');
+const w=cv.width=cv.offsetWidth*2;const h=cv.height=(cv.offsetHeight||220)*2;
+c.scale(2,2);const dw=w/2,dh=h/2;c.clearRect(0,0,dw,dh);
+if(!debateData||!debateData.rounds||!debateData.rounds.length){c.fillStyle='#6b7280';c.font='12px monospace';c.textAlign='center';c.fillText('Waiting for debate data...',dw/2,dh/2);return}
+
+const rounds=debateData.rounds;
+const agentNames=[...new Set(rounds.flatMap(r=>r.map(a=>a.name)))];
+const n=agentNames.length;if(n<3)return;
+const cx=dw/2,cy=dh/2-5;const radius=Math.min(cx,cy)-30;
+
+// Draw radar grid
+for(let ring=1;ring<=4;ring++){
+const r=radius*ring/4;
+c.beginPath();
+for(let i=0;i<=n;i++){
+const angle=Math.PI*2*i/n-Math.PI/2;
+const x=cx+Math.cos(angle)*r,y=cy+Math.sin(angle)*r;
+i===0?c.moveTo(x,y):c.lineTo(x,y);
+}
+c.strokeStyle='#1f2937';c.lineWidth=.5;c.stroke();
+// Ring label
+c.fillStyle='#4b5563';c.font='7px monospace';c.textAlign='center';
+c.fillText((ring*25)+'%',cx,cy-r-2);
+}
+
+// Axis lines + agent labels
+for(let i=0;i<n;i++){
+const angle=Math.PI*2*i/n-Math.PI/2;
+const x=cx+Math.cos(angle)*radius,y=cy+Math.sin(angle)*radius;
+c.strokeStyle='#1f2937';c.lineWidth=.5;c.beginPath();c.moveTo(cx,cy);c.lineTo(x,y);c.stroke();
+// Label
+const lx=cx+Math.cos(angle)*(radius+14),ly=cy+Math.sin(angle)*(radius+14);
+c.fillStyle=AGENT_HEX[agentNames[i]]||'#888';c.font='bold 7px monospace';c.textAlign='center';c.textBaseline='middle';
+c.fillText(agentNames[i].substring(0,6),lx,ly);
+}
+
+// Draw round polygons (first = ghost, last = solid)
+[0,rounds.length-1].forEach((ri,idx)=>{
+const round=rounds[ri];
+const isLast=idx===1;
+c.beginPath();
+for(let i=0;i<=n;i++){
+const ai=i%n;
+const agent=round.find(a=>a.name===agentNames[ai]);
+const val=(agent?agent.probability:50)/100;
+const angle=Math.PI*2*ai/n-Math.PI/2;
+const r=radius*val;
+const x=cx+Math.cos(angle)*r,y=cy+Math.sin(angle)*r;
+i===0?c.moveTo(x,y):c.lineTo(x,y);
+}
+c.closePath();
+if(isLast){
+c.fillStyle='rgba(139,92,246,0.15)';c.fill();
+c.strokeStyle='#8b5cf6';c.lineWidth=2;c.stroke();
+// Dots
+for(let i=0;i<n;i++){
+const agent=round.find(a=>a.name===agentNames[i]);
+const val=(agent?agent.probability:50)/100;
+const angle=Math.PI*2*i/n-Math.PI/2;
+const x=cx+Math.cos(angle)*radius*val,y=cy+Math.sin(angle)*radius*val;
+c.beginPath();c.arc(x,y,3,0,Math.PI*2);c.fillStyle=AGENT_HEX[agentNames[i]]||'#8b5cf6';c.fill();
+c.beginPath();c.arc(x,y,1.5,0,Math.PI*2);c.fillStyle='#fff';c.fill();
+}
+}else{
+c.strokeStyle='rgba(107,114,128,0.3)';c.lineWidth=1;c.setLineDash([3,3]);c.stroke();c.setLineDash([]);
+}
+});
+
+// Market price circle
+const mktR=radius*(debateData.market_price||0.5);
+c.beginPath();c.arc(cx,cy,mktR,0,Math.PI*2);c.strokeStyle='rgba(6,182,212,0.3)';c.lineWidth=1;c.setLineDash([4,4]);c.stroke();c.setLineDash([]);
+
+c.textBaseline='alphabetic';
+updateDebateStatus();updateDebateLegend(agentNames);
+}
+
+// ============ HEATMAP VIEW ============
+function drawDebateHeatmap(){
+const cv=document.getElementById('debateCanvas');if(!cv)return;
+const c=cv.getContext('2d');
+const w=cv.width=cv.offsetWidth*2;const h=cv.height=(cv.offsetHeight||220)*2;
+c.scale(2,2);const dw=w/2,dh=h/2;c.clearRect(0,0,dw,dh);
+if(!debateData||!debateData.rounds||!debateData.rounds.length){c.fillStyle='#6b7280';c.font='12px monospace';c.textAlign='center';c.fillText('Waiting for debate data...',dw/2,dh/2);return}
+
+const rounds=debateData.rounds;const labels=debateData.round_labels||rounds.map((_,i)=>'R'+(i+1));
+const agentNames=[...new Set(rounds.flatMap(r=>r.map(a=>a.name)))];
+const nR=rounds.length,nA=agentNames.length;
+const pad={t:15,r:10,b:15,l:75};
+const cellW=(dw-pad.l-pad.r)/nR;
+const cellH=Math.min(22,(dh-pad.t-pad.b)/nA);
+
+// Prob to color
+function probColor(p){
+const mkt=(debateData.market_price||0.5)*100;
+const diff=p-mkt;
+if(diff>15)return'rgba(16,185,129,0.8)';
+if(diff>5)return'rgba(16,185,129,0.4)';
+if(diff>-5)return'rgba(107,114,128,0.3)';
+if(diff>-15)return'rgba(239,68,68,0.4)';
+return'rgba(239,68,68,0.8)';
+}
+
+// Column headers (rounds)
+c.fillStyle='#6b7280';c.font='bold 8px monospace';c.textAlign='center';
+for(let r=0;r<nR;r++){
+c.fillText(labels[r]||('R'+(r+1)),pad.l+r*cellW+cellW/2,pad.t-4);
+}
+
+// Rows
+agentNames.forEach((name,ai)=>{
+const y=pad.t+ai*cellH;
+// Agent name
+c.fillStyle=AGENT_HEX[name]||'#888';c.font='bold 8px monospace';c.textAlign='right';
+c.fillText(name.substring(0,10),pad.l-6,y+cellH/2+3);
+
+// Cells
+for(let r=0;r<nR;r++){
+const agent=rounds[r].find(a=>a.name===name);
+const p=agent?agent.probability:50;
+const x=pad.l+r*cellW;
+c.fillStyle=probColor(p);
+c.beginPath();c.roundRect(x+1,y+1,cellW-2,cellH-2,[3]);c.fill();
+
+// Value text
+c.fillStyle='#fff';c.font='bold 8px monospace';c.textAlign='center';
+c.fillText(p.toFixed(0),x+cellW/2,y+cellH/2+3);
+}
+});
+
+// Color legend
+const ly=pad.t+nA*cellH+6;
+c.font='7px monospace';c.textAlign='center';
+const legendColors=[['rgba(16,185,129,0.8)','>MKT+15'],['rgba(16,185,129,0.4)','>MKT+5'],['rgba(107,114,128,0.3)','~MKT'],['rgba(239,68,68,0.4)','<MKT-5'],['rgba(239,68,68,0.8)','<MKT-15']];
+legendColors.forEach((lc,i)=>{
+const lx=pad.l+i*65;
+c.fillStyle=lc[0];c.fillRect(lx,ly,12,8);
+c.fillStyle='#6b7280';c.textAlign='left';c.fillText(lc[1],lx+15,ly+7);
+});
+
+updateDebateStatus();updateDebateLegend(agentNames);
+}
+
+// Shared helpers for all debate views
+function updateDebateStatus(){
+if(!debateData)return;
+const rounds=debateData.rounds;
+const agentNames=[...new Set(rounds.flatMap(r=>r.map(a=>a.name)))];
+const statusEl=document.getElementById('debateStatus');
+statusEl.innerHTML=`Completed ${rounds.length} rounds - ${agentNames.length} agents`;
+document.getElementById('debateMarket').textContent=debateData.market||'';
+const first=rounds[0].map(a=>a.probability),last=rounds[rounds.length-1].map(a=>a.probability);
+const std=arr=>{const m=arr.reduce((a,b)=>a+b,0)/arr.length;return Math.sqrt(arr.reduce((s,v)=>s+Math.pow(v-m,2),0)/arr.length)};
+const s1=std(first),s2=std(last);
+const conv=s1>0?((s1-s2)/s1*100):0;
+const badge=document.getElementById('convergenceBadge');
+const cls=conv>60?'high':conv>30?'mid':'low';
+badge.innerHTML=`<span class="convergence-badge ${cls}">${conv.toFixed(0)}%</span>`;
+}
+
+function updateDebateLegend(agentNames){
+const legendEl=document.getElementById('debateLegend');
+let lh='<div class="legend-item"><div class="legend-dot" style="background:var(--cyan)"></div>MKT</div>';
+if(debateViewMode==='convergence')lh+='<div class="legend-item"><div class="legend-dot" style="background:var(--yellow);border-radius:0"></div>Consensus</div>';
+agentNames.forEach(n=>{lh+=`<div class="legend-item"><div class="legend-dot" style="background:${AGENT_HEX[n]||'#888'}"></div>${n}</div>`});
+legendEl.innerHTML=lh;
+}
+
+function renderDebateExtras(){
+const el=document.getElementById('debateExtra');
+if(!debateData){el.innerHTML='';return}
+let html='';
+
+// Outlier panel
+if(debateData.outliers&&debateData.outliers.length){
+html+=`<div class="outlier-panel"><div class="outlier-title">&#9888; OUTLIER ANALYSIS</div>`;
+debateData.outliers.forEach(o=>{
+html+=`<div class="outlier-item"><b>${esc(o.agent)}</b> ${o.prob.toFixed(0)}% (median ${o.median.toFixed(0)}%, dev ${o.deviation}%) - ${esc(o.justification)}</div>`;
+});
+html+=`</div>`;
+}
+
+// Evidence queries
+if(debateData.evidence_queries&&debateData.evidence_queries.length){
+html+=`<div class="evidence-panel"><b>Key evidence:</b> ${debateData.evidence_queries.map(e=>esc(e)).join(' | ')}</div>`;
+}
+
+el.innerHTML=html;
+}
+
+// ============ AGENT LEADERBOARD ============
+async function loadAgentStats(){
+try{const r=await authFetch('/api/agents');if(!r.ok)return;
+const{agents}=await r.json();const el=document.getElementById('agentLeaderboard');
+if(!agents||!agents.length){el.innerHTML='<div class="empty-state">No resolved markets yet</div>';return}
+el.innerHTML=agents.map((a,i)=>{
+const acc=(a.accuracy*100).toFixed(1);
+const col=AGENT_HEX[a.name]||'var(--text-primary)';
+const medal=i===0?'&#x1f947;':i===1?'&#x1f948;':i===2?'&#x1f949;':'';
+return`<div style="display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px solid var(--card-border)">
+<span style="width:14px;text-align:center;font-size:11px">${medal||i+1+'.'}</span>
+<span style="color:${col};font-weight:600;width:90px;font-size:10px">${esc(a.name)}</span>
+<div style="flex:1;height:14px;background:#1a2332;border-radius:3px;overflow:hidden">
+<div style="width:${Math.max(5,a.accuracy*100)}%;height:100%;background:${col};border-radius:3px;opacity:0.7"></div></div>
+<span style="width:40px;text-align:right;font-weight:700;color:${parseFloat(acc)>=50?'var(--green)':'var(--red)'}">${acc}%</span>
+<span style="width:25px;text-align:right;color:var(--text-muted);font-size:9px">${a.predictions}x</span>
+</div>`}).join('');
+}catch(e){}}
+
+// ============ INITIAL DATA LOAD ============
+async function loadInitialData(){try{
+const[sr,tr,pr,dr,posr]=await Promise.all([authFetch('/api/status').catch(()=>null),authFetch('/api/trades?limit=30').catch(()=>null),authFetch('/api/pnl').catch(()=>null),authFetch('/api/debate').catch(()=>null),authFetch('/api/positions').catch(()=>null)]);
+if(sr&&sr.ok){const s=await sr.json();if(s.phase)handleStatusUpdate({phase:s.phase,cycle:s.cycle_count});if(s.stats)handlePnlUpdate(s.stats);if(s.last_signal)handleSignalUpdate(s.last_signal);if(s.budget){const b=s.budget;const budgetEl=document.getElementById('progressInfo');if(budgetEl&&b.daily_cost!=null)budgetEl.textContent='API: $'+b.daily_cost.toFixed(2)+'/$'+b.daily_budget.toFixed(2)}if(s.cycle_count)document.getElementById('topCycle').textContent=s.cycle_count;if(s.real_balance_usdc!=null){const ub=document.getElementById('usdcBalance');if(ub)ub.textContent='$'+s.real_balance_usdc.toFixed(2)}document.getElementById('apiDot').className='status-dot online';document.getElementById('apiStatus').textContent='ONLINE'}
+if(tr&&tr.ok){const{trades}=await tr.json();trades.filter(t=>t.direction!=='PASS').reverse().forEach(t=>addTradeRow(t));trades.forEach(t=>{if(t.market_question&&t.market_price)updateMarketOdds(t.market_question,t.market_price,t.direction)})}
+// Load PNL history into equity curve (if no localStorage data yet)
+if(pr&&pr.ok&&equityHistory.balances.length<3){
+const{history}=await pr.json();
+if(history&&history.length){
+equityHistory.labels=[];equityHistory.balances=[];equityHistory.pnls=[];
+history.forEach(h=>{
+const t=h.timestamp?new Date(h.timestamp).toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit'}):'';
+equityHistory.labels.push(t);
+equityHistory.balances.push(h.virtual_balance||0);
+equityHistory.pnls.push(h.total_pnl||0);
+});
+eqHigh=Math.max(...equityHistory.balances);
+eqLow=Math.min(...equityHistory.balances);
+const last=history[history.length-1];
+if(last){
+document.getElementById('eqValue').textContent='$'+(last.virtual_balance||0).toFixed(2);
+document.getElementById('eqValue').className='equity-value '+((last.total_pnl||0)>=0?'pos':'neg');
+document.getElementById('eqDelta').textContent=formatPnl(last.total_pnl||0);
+document.getElementById('eqDelta').className='delta '+((last.total_pnl||0)>=0?'pos':'neg');
+const roi=last.roi_pct||0;
+document.getElementById('eqRoi').textContent=(roi>=0?'+':'')+roi.toFixed(1)+'%';
+document.getElementById('eqRoi').className='delta '+(roi>=0?'pos':'neg');
+document.getElementById('eqHigh').textContent='$'+eqHigh.toFixed(0);
+document.getElementById('eqLow').textContent='$'+eqLow.toFixed(0);
+}
+drawEquityChart();
+}}
+// Load last debate from API (works even without WebSocket)
+if(dr&&dr.ok){
+const{debate}=await dr.json();
+if(debate&&debate.rounds&&debate.rounds.length){
+handleDebateUpdate(debate);
+}}
+// Load open positions from API
+if(posr&&posr.ok){
+const{positions}=await posr.json();
+if(positions&&positions.length){
+positions.forEach(p=>{if(p.market_id)positionsMap[p.market_id]=p});
+renderPositions();
+}}
+loadAgentStats();
+}catch(e){document.getElementById('apiDot').className='status-dot offline';document.getElementById('apiStatus').textContent='OFFLINE'}}
+
+// ============ INIT ============
+document.addEventListener('DOMContentLoaded',()=>{
+updateClock();setInterval(updateClock,1000);
+// Restore saved debate graph (persists between refreshes)
+if(debateData){
+drawDebateGraph(1);
+renderDebateExtras();
+}else{
+drawDebateGraph(0);
+}
+drawEquityChart();
+ensureAuth().then(()=>{loadInitialData();connectWS()});
+// Auto-refresh via API polling every 15s (fallback when WebSocket is flaky)
+setInterval(async()=>{
+try{
+const r=await authFetch('/api/status');
+if(!r.ok)return;
+const s=await r.json();
+if(s.phase)handleStatusUpdate({phase:s.phase,cycle:s.cycle_count});
+if(s.stats)handlePnlUpdate(s.stats);
+if(s.last_signal)handleSignalUpdate(s.last_signal);
+if(s.budget){const b=s.budget;const budgetEl=document.getElementById('progressInfo');if(budgetEl&&b.daily_cost!=null)budgetEl.textContent='API: $'+b.daily_cost.toFixed(2)+'/$'+b.daily_budget.toFixed(2)}
+if(s.cycle_count)document.getElementById('topCycle').textContent=s.cycle_count;
+document.getElementById('apiDot').className='status-dot online';
+document.getElementById('apiStatus').textContent='ONLINE';
+}catch(e){}
+},15000);
+// Refresh positions & debate every 30s
+setInterval(async()=>{
+try{
+const[pr,dr,posr]=await Promise.all([authFetch('/api/pnl').catch(()=>null),authFetch('/api/debate').catch(()=>null),authFetch('/api/positions').catch(()=>null)]);
+if(pr&&pr.ok){
+const{history}=await pr.json();
+if(history&&history.length){
+const latest=history.slice(-60);
+equityHistory.labels=[];equityHistory.balances=[];equityHistory.pnls=[];
+latest.forEach(h=>{
+const t=h.timestamp?new Date(h.timestamp).toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit'}):'';
+equityHistory.labels.push(t);equityHistory.balances.push(h.virtual_balance||0);equityHistory.pnls.push(h.total_pnl||0);
+});
+eqHigh=Math.max(...equityHistory.balances);eqLow=Math.min(...equityHistory.balances);
+try{localStorage.setItem('mf_equity',JSON.stringify(equityHistory))}catch(e){}
+drawEquityChart();
+}}
+if(dr&&dr.ok){const{debate}=await dr.json();if(debate&&debate.rounds&&debate.rounds.length)handleDebateUpdate(debate)}
+if(posr&&posr.ok){const{positions}=await posr.json();if(positions){positionsMap={};positions.forEach(p=>{if(p.market_id)positionsMap[p.market_id]=p});renderPositions()}}
+}catch(e){}
+},30000);
+window.addEventListener('resize',()=>{drawDebateGraph(1);drawEquityChart()});
+});
+    </script>
+
+<!-- Debate hover tooltip for positions -->
+<div class="debate-tooltip" id="debateTooltip">
+    <div class="tt-header" id="ttHeader"></div>
+    <div class="tt-canvas-wrap"><canvas id="ttCanvas"></canvas></div>
+    <div class="tt-legend" id="ttLegend"></div>
+    <div class="tt-stats" id="ttStats"></div>
+</div>
+<script>
+// ============ POSITION DEBATE HOVER SYSTEM ============
+const debateCache={};  // market_id -> debate_viz
+let ttVisible=false;
+let ttCurrentMarket=null;
+let ttFetchPending=false;
+
+// Cache debate data from WebSocket broadcasts
+const _origHandleDebate=window.handleDebateUpdate||function(){};
+(function(){
+const orig=handleDebateUpdate;
+window.handleDebateUpdate=function(d){
+    orig(d);
+    if(d&&d.market_id){debateCache[d.market_id]=d}
+};
+})();
+
+// Also hook into WS message handler to cache debates
+const _origWsMessage=window._wsOnMessage;
+
+// Fetch debate data for a market_id (API fallback)
+async function fetchDebateForMarket(marketId){
+if(debateCache[marketId])return debateCache[marketId];
+if(ttFetchPending)return null;
+ttFetchPending=true;
+try{
+    const r=await authFetch('/api/debate/'+encodeURIComponent(marketId));
+    if(r.ok){
+        const data=await r.json();
+        if(data.debate){debateCache[marketId]=data.debate;return data.debate}
+    }
+}catch(e){}
+finally{ttFetchPending=false}
+return null;
+}
+
+// Preload all debates on page load
+async function preloadDebates(){
+try{
+    const r=await authFetch('/api/debates');
+    if(r.ok){
+        const data=await r.json();
+        if(data.debates){Object.assign(debateCache,data.debates)}
+    }
+}catch(e){}
+}
+preloadDebates();
+
+// Draw mini convergence graph on tooltip canvas
+function drawMiniConvergence(data){
+const cv=document.getElementById('ttCanvas');
+if(!cv)return;
+const c=cv.getContext('2d');
+const dpr=2;
+const w=cv.width=cv.offsetWidth*dpr;
+const h=cv.height=(cv.offsetHeight||160)*dpr;
+c.scale(dpr,dpr);
+const dw=w/dpr,dh=h/dpr;
+c.clearRect(0,0,dw,dh);
+
+if(!data||!data.rounds||!data.rounds.length){
+    const el=document.getElementById('ttCanvas').parentElement;
+    el.innerHTML='<div class="tt-no-data">No debate data for this market</div>';
+    return;
+}
+
+const rounds=data.rounds;
+const numRounds=rounds.length;
+const labels=data.round_labels||rounds.map((_,i)=>'R'+(i+1));
+const mktPct=(data.market_price||0.5)*100;
+const agentNames=[...new Set(rounds.flatMap(r=>r.map(a=>a.name)))];
+
+const pad={t:14,r:12,b:22,l:32};
+const pw=pad.l,ph=pad.t,cw=dw-pad.l-pad.r,ch=dh-pad.t-pad.b;
+
+// Y range
+let allProbs=rounds.flatMap(r=>r.map(a=>a.probability)).concat([mktPct]);
+let yMin=Math.max(0,Math.min(...allProbs)-8);
+let yMax=Math.min(100,Math.max(...allProbs)+8);
+if(yMax-yMin<20){const mid=(yMax+yMin)/2;yMin=Math.max(0,mid-15);yMax=Math.min(100,mid+15)}
+const yRange=yMax-yMin||1;
+const toX=i=>pw+i*(cw/(numRounds-1||1));
+const toY=v=>ph+ch*(1-(v-yMin)/yRange);
+
+// Grid
+c.strokeStyle='#1a2332';c.lineWidth=.5;
+for(let i=0;i<=4;i++){const y=ph+ch*i/4;c.beginPath();c.moveTo(pw,y);c.lineTo(pw+cw,y);c.stroke()}
+
+// Y labels
+c.fillStyle='#4b5563';c.font='7px monospace';c.textAlign='right';
+for(let i=0;i<=4;i++){const y=ph+ch*i/4;const v=yMax-yRange*i/4;c.fillText(v.toFixed(0)+'%',pw-3,y+2.5)}
+
+// X labels
+c.textAlign='center';c.font='bold 7px monospace';
+for(let i=0;i<numRounds;i++){
+    c.fillStyle='#4b5563';
+    c.fillText(labels[i]||('R'+(i+1)),toX(i),ph+ch+12);
+}
+
+// Market price line
+const mktY=toY(mktPct);
+c.strokeStyle='rgba(6,182,212,0.35)';c.lineWidth=1;c.setLineDash([3,3]);
+c.beginPath();c.moveTo(pw,mktY);c.lineTo(pw+cw,mktY);c.stroke();c.setLineDash([]);
+c.fillStyle='#06b6d4';c.font='bold 7px monospace';c.textAlign='left';
+c.fillText('MKT '+mktPct.toFixed(0)+'%',pw+cw+2,mktY+2.5);
+
+// Agent lines
+agentNames.forEach(name=>{
+    const color=AGENT_HEX[name]||'#888';
+    const points=[];
+    for(let r=0;r<numRounds;r++){
+        const agent=rounds[r].find(a=>a.name===name);
+        if(agent&&agent.probability>=0)points.push({x:toX(r),y:toY(agent.probability),prob:agent.probability})
+    }
+    if(points.length<1)return;
+
+    c.beginPath();c.moveTo(points[0].x,points[0].y);
+    for(let i=1;i<points.length;i++){
+        const cx1=(points[i-1].x+points[i].x)/2;
+        c.bezierCurveTo(cx1,points[i-1].y,cx1,points[i].y,points[i].x,points[i].y);
+    }
+    c.strokeStyle=color;c.lineWidth=1.5;c.globalAlpha=0.8;c.stroke();c.globalAlpha=1;
+
+    // Dots
+    points.forEach((p,i)=>{
+        const isLast=i===points.length-1;
+        c.beginPath();c.arc(p.x,p.y,isLast?3:1.8,0,Math.PI*2);
+        c.fillStyle=color;c.fill();
+        if(isLast){
+            c.beginPath();c.arc(p.x,p.y,1.2,0,Math.PI*2);c.fillStyle='#fff';c.fill();
+            c.fillStyle=color;c.font='bold 7px monospace';c.textAlign='left';
+            c.fillText(p.prob.toFixed(0)+'%',p.x+5,p.y+2.5);
+        }
+    });
+});
+
+// Consensus line
+if(numRounds>1){
+    c.beginPath();
+    for(let r=0;r<numRounds;r++){
+        const probs=rounds[r].filter(a=>a.probability>=0).map(a=>a.probability).sort((a,b)=>a-b);
+        if(!probs.length)continue;
+        const med=probs[Math.floor(probs.length/2)];
+        const x=toX(r),y=toY(med);
+        if(r===0)c.moveTo(x,y);else{
+            const prevProbs=rounds[r-1].filter(a=>a.probability>=0).map(a=>a.probability).sort((a,b)=>a-b);
+            const prevMed=prevProbs.length?prevProbs[Math.floor(prevProbs.length/2)]:med;
+            const cx1=(toX(r-1)+x)/2;
+            c.bezierCurveTo(cx1,toY(prevMed),cx1,y,x,y);
+        }
+    }
+    c.strokeStyle='#fbbf24';c.lineWidth=2;c.setLineDash([4,2]);c.globalAlpha=0.6;c.stroke();c.setLineDash([]);c.globalAlpha=1;
+}
+
+// Legend
+const lgEl=document.getElementById('ttLegend');
+let lgHtml='<div class="tt-legend-item"><div class="tt-legend-dot" style="background:#06b6d4"></div>MKT</div>';
+lgHtml+='<div class="tt-legend-item"><div class="tt-legend-dot" style="background:#fbbf24;border-radius:0"></div>Consensus</div>';
+agentNames.forEach(n=>{
+    lgHtml+=`<div class="tt-legend-item"><div class="tt-legend-dot" style="background:${AGENT_HEX[n]||'#888'}"></div>${n.substring(0,8)}</div>`;
+});
+lgEl.innerHTML=lgHtml;
+
+// Stats
+const lastRound=rounds[rounds.length-1].filter(a=>a.probability>=0);
+const finalProbs=lastRound.map(a=>a.probability);
+const spread=finalProbs.length?Math.max(...finalProbs)-Math.min(...finalProbs):0;
+const median=finalProbs.length?finalProbs.sort((a,b)=>a-b)[Math.floor(finalProbs.length/2)]:50;
+const convergence=spread<8?'HIGH':spread<15?'MID':'LOW';
+const convColor=convergence==='HIGH'?'#34d399':convergence==='MID'?'#fbbf24':'#fca5a5';
+
+const stEl=document.getElementById('ttStats');
+stEl.innerHTML=`<span>Rounds: <b>${numRounds}</b></span>`+
+    `<span>Agents: <b>${agentNames.length}</b></span>`+
+    `<span>Consensus: <b>${median.toFixed(0)}%</b></span>`+
+    `<span>Spread: <b style="color:${convColor}">${spread.toFixed(0)}%</b></span>`+
+    `<span style="color:${convColor};font-weight:700">${convergence}</span>`;
+}
+
+// Show tooltip near mouse position
+function showDebateTooltip(e,data){
+const tt=document.getElementById('debateTooltip');
+const header=document.getElementById('ttHeader');
+header.textContent=data.market||'Debate';
+
+tt.classList.add('visible');
+ttVisible=true;
+
+// Position tooltip
+const rect=tt.getBoundingClientRect();
+let x=e.clientX+16;
+let y=e.clientY-80;
+// Keep within viewport
+if(x+390>window.innerWidth)x=e.clientX-396;
+if(y<8)y=8;
+if(y+rect.height>window.innerHeight-8)y=window.innerHeight-rect.height-8;
+tt.style.left=x+'px';
+tt.style.top=y+'px';
+
+drawMiniConvergence(data);
+}
+
+function hideDebateTooltip(){
+const tt=document.getElementById('debateTooltip');
+tt.classList.remove('visible');
+ttVisible=false;
+ttCurrentMarket=null;
+}
+
+// Attach hover events to position table — use event delegation
+document.addEventListener('DOMContentLoaded',function(){
+const posBody=document.getElementById('posBody');
+if(!posBody)return;
+
+posBody.addEventListener('mouseenter',async function(e){
+    const row=e.target.closest('tr');
+    if(!row)return;
+    const marketId=row.dataset.marketId;
+    if(!marketId||marketId===ttCurrentMarket)return;
+    ttCurrentMarket=marketId;
+
+    let data=debateCache[marketId];
+    if(!data){
+        data=await fetchDebateForMarket(marketId);
+    }
+    if(data&&ttCurrentMarket===marketId){
+        showDebateTooltip(e,data);
+    }
+},true);
+
+posBody.addEventListener('mousemove',function(e){
+    if(!ttVisible)return;
+    const tt=document.getElementById('debateTooltip');
+    let x=e.clientX+16;
+    let y=e.clientY-80;
+    if(x+390>window.innerWidth)x=e.clientX-396;
+    if(y<8)y=8;
+    if(y+300>window.innerHeight)y=window.innerHeight-308;
+    tt.style.left=x+'px';
+    tt.style.top=y+'px';
+},true);
+
+posBody.addEventListener('mouseleave',function(e){
+    const row=e.target.closest('tr');
+    const related=e.relatedTarget;
+    if(row&&related&&row.contains(related))return;
+    hideDebateTooltip();
+},true);
+});
+</script>
+</body>
+</html>

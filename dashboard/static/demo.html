@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MiroFish Demo Preview</title>
+    <style>
+:root{--bg:#0a0e17;--card-bg:#111827;--card-border:#1f2937;--text-primary:#e5e7eb;--text-secondary:#9ca3af;--text-muted:#6b7280;--green:#10b981;--green-dim:#065f46;--red:#ef4444;--red-dim:#7f1d1d;--blue:#3b82f6;--yellow:#f59e0b;--purple:#8b5cf6;--cyan:#06b6d4}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:var(--bg);color:var(--text-primary);font-family:'Cascadia Code','Consolas',monospace;font-size:13px;overflow-x:hidden}
+.top-bar{display:flex;align-items:center;justify-content:space-between;padding:10px 20px;background:#0d1117;border-bottom:1px solid var(--card-border);position:sticky;top:0;z-index:100}
+.top-bar-left{display:flex;align-items:center;gap:12px}
+.live-badge{background:var(--green);color:#fff;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+@keyframes glow{0%,100%{filter:brightness(1)}50%{filter:brightness(1.3)}}
+@keyframes slideIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.brand{font-size:16px;font-weight:700;color:var(--cyan);letter-spacing:2px}
+.subtitle{color:var(--text-muted);font-size:11px;letter-spacing:1px}
+.top-bar-stats{display:flex;gap:24px;font-size:12px;color:var(--text-secondary)}
+.top-bar-stats b{margin-left:4px}
+.top-bar-stats b.pos{color:var(--green)}.top-bar-stats b.neg{color:var(--red)}
+.clock{font-size:20px;font-weight:700;color:var(--text-primary);letter-spacing:2px}
+.grid{display:grid;grid-template-columns:280px 1fr 300px;gap:12px;padding:12px;min-height:calc(100vh - 50px)}
+.col-left,.col-right{display:flex;flex-direction:column;gap:12px}
+.col-center{display:flex;flex-direction:column;gap:12px}
+.card{background:var(--card-bg);border:1px solid var(--card-border);border-radius:8px;padding:16px;transition:border-color .3s}
+.card:hover{border-color:#374151}
+.card-header{font-size:11px;font-weight:600;color:var(--text-muted);letter-spacing:1.5px;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid var(--card-border)}
+.big-number{font-size:36px;font-weight:700;color:var(--green);margin-bottom:4px}
+.label{font-size:10px;color:var(--text-muted);letter-spacing:1px;margin-bottom:8px}
+.stats-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.stats-grid>div{display:flex;flex-direction:column;gap:2px}
+.stats-grid .value{font-size:16px;font-weight:600}
+.stats-grid .value.pos{color:var(--green)}.stats-grid .value.neg{color:var(--red)}
+.roi-badge{display:inline-block;padding:2px 8px;border-radius:4px;font-size:14px;font-weight:700;margin-top:4px;background:var(--green-dim);color:var(--green)}
+canvas{max-width:100%}
+.debate-panel{min-height:280px}
+.debate-market{font-size:11px;color:var(--cyan);margin-bottom:4px;font-weight:600}
+.debate-status{font-size:9px;color:var(--text-muted);margin-bottom:8px}
+.debate-status .active-label{color:var(--purple);font-weight:700;animation:glow 2s infinite}
+.debate-graph-wrap{position:relative;width:100%;height:220px;margin-bottom:8px}
+.debate-graph-wrap canvas{width:100%;height:100%}
+.debate-legend{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.legend-item{display:flex;align-items:center;gap:3px;font-size:9px;color:var(--text-muted)}
+.legend-dot{width:6px;height:6px;border-radius:50%}
+.convergence-badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:700;margin-left:8px}
+.convergence-badge.high{background:#065f46;color:#34d399}
+.outlier-panel{margin-top:6px;padding:6px 8px;background:linear-gradient(135deg,#1a1520,#0f0a1a);border:1px solid #2d1f3d;border-radius:6px;font-size:10px;animation:slideIn .3s ease}
+.outlier-title{color:#a78bfa;font-weight:700;font-size:9px;letter-spacing:1px;margin-bottom:4px}
+.outlier-item{color:var(--text-secondary);margin-bottom:3px;line-height:1.3}
+.outlier-item b{color:#f59e0b}
+.evidence-panel{margin-top:4px;padding:4px 8px;background:#0a1520;border:1px solid #1e3a5f;border-radius:4px;font-size:9px;color:var(--text-muted)}
+.evidence-panel b{color:var(--cyan)}
+.equity-card{position:relative;overflow:hidden}
+.equity-card::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,var(--purple),var(--cyan),var(--green));opacity:.5}
+.equity-value{font-size:28px;font-weight:700;line-height:1;color:var(--green)}
+.equity-sub{display:flex;gap:16px;margin-top:6px;font-size:11px}
+.equity-sub span{display:flex;align-items:center;gap:4px}
+.equity-sub .delta{font-weight:700;font-size:12px}
+.equity-sub .delta.pos{color:var(--green)}.equity-sub .delta.neg{color:var(--red)}
+.equity-graph{position:relative;width:100%;height:140px;margin-top:8px}
+.equity-graph canvas{width:100%;height:100%}
+.signal-card{text-align:center}
+.signal-icon{font-size:24px;margin-bottom:4px}
+.signal-text{font-size:20px;font-weight:700;letter-spacing:3px;color:var(--green)}
+.signal-sub{font-size:10px;color:var(--text-muted);margin-top:4px}
+.signal-market{font-size:10px;color:var(--text-secondary);margin-top:8px;padding:0 8px;word-break:break-word}
+.confidence-bar{width:100%;height:6px;background:#1f2937;border-radius:3px;margin:4px 0;overflow:hidden}
+.confidence-fill{height:100%;background:linear-gradient(90deg,var(--yellow),var(--green));border-radius:3px;width:78%}
+.status-dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 6px var(--green)}
+.phase-text{font-size:14px;font-weight:700;color:var(--purple);letter-spacing:2px;margin-top:4px}
+.mode-badge{display:inline-block;padding:4px 12px;border-radius:4px;font-size:12px;font-weight:700;letter-spacing:1px;margin-top:4px;background:#1e3a5f;color:var(--blue)}
+@media(max-width:1200px){.grid{grid-template-columns:1fr}.top-bar-stats{display:none}}
+    </style>
+</head>
+<body>
+    <header class="top-bar">
+        <div class="top-bar-left">
+            <span class="live-badge">LIVE</span>
+            <span class="brand">MIROFISH</span>
+            <span class="subtitle">POLYMARKET ORACLE</span>
+        </div>
+        <div class="top-bar-stats">
+            <span>BALANCE <b class="pos">$542</b></span>
+            <span>PNL <b class="pos">+$42</b></span>
+            <span>TRADES <b>20</b></span>
+            <span>WIN RATE <b class="pos">75%</b></span>
+            <span>ROI <b class="pos">+8.4%</b></span>
+            <span>CYCLE <b>5</b></span>
+        </div>
+        <div><span class="clock" id="clock"></span></div>
+    </header>
+
+    <div class="grid">
+        <div class="col-left">
+            <div class="card">
+                <div class="card-header">VIRTUAL PORTFOLIO</div>
+                <div class="big-number">$542.00</div>
+                <div class="label">VIRTUAL BALANCE</div>
+                <div class="roi-badge">ROI: +8.4%</div>
+                <div class="stats-grid">
+                    <div><span class="label">UNREALIZED PNL</span><span class="value pos">+$28.50</span></div>
+                    <div><span class="label">REALIZED PNL</span><span class="value pos">+$13.50</span></div>
+                    <div><span class="label">OPEN POS</span><span class="value">12</span></div>
+                    <div><span class="label">RESOLVED</span><span class="value">8 (6W/2L)</span></div>
+                    <div><span class="label">WIN RATE</span><span class="value pos">75%</span></div>
+                    <div><span class="label">EXPOSURE</span><span class="value">$185</span></div>
+                </div>
+                <div class="label" style="margin-top:12px">TOTAL PNL</div>
+                <div style="font-size:18px;font-weight:700;color:var(--green)">+$42.00</div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">ORACLE STATUS</div>
+                <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:12px">
+                    <div style="display:flex;align-items:center;gap:8px;font-size:11px;color:var(--text-secondary)"><span class="status-dot"></span>GAMMA API <span style="margin-left:auto;font-size:10px;font-weight:600;color:var(--green)">ONLINE</span></div>
+                    <div style="display:flex;align-items:center;gap:8px;font-size:11px;color:var(--text-secondary)"><span class="status-dot"></span>WEBSOCKET <span style="margin-left:auto;font-size:10px;font-weight:600;color:var(--green)">CONNECTED</span></div>
+                </div>
+                <div style="text-align:center"><div class="label">CURRENT PHASE</div><div class="phase-text">DEBATING</div></div>
+                <div style="font-size:11px;color:var(--text-muted);text-align:center;margin-top:6px">Market 3/6: Will Bitcoin exceed $100k...</div>
+                <div style="text-align:center;margin-top:8px"><div class="label">MODE</div><div class="mode-badge">SIMULATION</div></div>
+                <div style="margin-top:8px;display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:10px">
+                    <div><span style="color:var(--text-muted)">SESSION</span> <span style="color:var(--cyan);font-weight:700">#3</span></div>
+                    <div><span style="color:var(--text-muted)">CYCLES</span> <span style="font-weight:700">15</span></div>
+                    <div><span style="color:var(--text-muted)">TRADES</span> <span style="font-weight:700">20</span></div>
+                    <div><span style="color:var(--text-muted)">UPTIME</span> <span style="font-weight:700">2h 15m</span></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-center">
+            <div class="card debate-panel">
+                <div class="card-header" style="display:flex;align-items:center;justify-content:space-between">
+                    <span>MIROFISH DEBATE CONVERGENCE</span>
+                    <span class="convergence-badge high" id="convBadge">72% convergence</span>
+                </div>
+                <div class="debate-market">Will Bitcoin exceed $100,000 by June 2026?</div>
+                <div class="debate-status"><span class="active-label">COMPLETED</span> 5 rounds - 8 agents</div>
+                <div class="debate-graph-wrap"><canvas id="debateCanvas"></canvas></div>
+                <div class="debate-legend" id="debateLegend"></div>
+                <div id="debateExtra">
+                    <div class="outlier-panel"><div class="outlier-title">&#9888; OUTLIER ANALYSIS</div><div class="outlier-item"><b>Contrarian</b> 50% (median 63%, dev 13%) - Regulatory crackdown risk is underpriced by the market</div></div>
+                    <div class="evidence-panel"><b>Key evidence:</b> ETF inflow data Q1 2026 | On-chain whale movements | Fed rate decision | Historical halving cycles</div>
+                </div>
+            </div>
+
+            <div class="card equity-card">
+                <div class="card-header">EQUITY CURVE</div>
+                <div>
+                    <div class="equity-value">$542.00</div>
+                    <div class="equity-sub">
+                        <span>PNL <span class="delta pos">+$42.00</span></span>
+                        <span>ROI <span class="delta pos">+8.4%</span></span>
+                        <span>High <span style="color:var(--green)">$545</span></span>
+                        <span>Low <span style="color:var(--red)">$498</span></span>
+                    </div>
+                </div>
+                <div class="equity-graph"><canvas id="equityCanvas"></canvas></div>
+            </div>
+        </div>
+
+        <div class="col-right">
+            <div class="card signal-card">
+                <div class="card-header">CLAUDE SIGNAL</div>
+                <div style="padding:12px 0">
+                    <div class="signal-icon">&#9650;</div>
+                    <div class="signal-text">BUY YES</div>
+                    <div class="signal-sub">Strong edge detected | $25.00</div>
+                </div>
+                <div style="text-align:left;margin-top:8px">
+                    <div class="label">CONFIDENCE</div>
+                    <div class="confidence-bar"><div class="confidence-fill"></div></div>
+                    <div style="text-align:right;font-size:12px;font-weight:600;color:var(--text-secondary)">78%</div>
+                </div>
+                <div class="signal-market">Will Bitcoin exceed $100,000 by June 2026?</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+// Clock
+function updateClock(){document.getElementById('clock').textContent=new Date().toLocaleTimeString('en-US',{hour12:false})}
+updateClock();setInterval(updateClock,1000);
+
+// Agent colors
+const AGENT_HEX={Statistician:'#3b82f6',Contrarian:'#ef4444',DomainExpert:'#8b5cf6',Optimist:'#10b981',Pessimist:'#f59e0b',CryptoAnalyst:'#f97316',NewsTrader:'#ec4899',MarketMaker:'#14b8a6'};
+
+// Demo debate data
+const rounds=[
+  [{name:'Statistician',p:58},{name:'Contrarian',p:35},{name:'DomainExpert',p:65},{name:'Optimist',p:75},{name:'Pessimist',p:40},{name:'CryptoAnalyst',p:72},{name:'NewsTrader',p:60},{name:'MarketMaker',p:55}],
+  [{name:'Statistician',p:60},{name:'Contrarian',p:38},{name:'DomainExpert',p:63},{name:'Optimist',p:70},{name:'Pessimist',p:42},{name:'CryptoAnalyst',p:68},{name:'NewsTrader',p:62},{name:'MarketMaker',p:58}],
+  [{name:'Statistician',p:62},{name:'Contrarian',p:45},{name:'DomainExpert',p:64},{name:'Optimist',p:68},{name:'Pessimist',p:48},{name:'CryptoAnalyst',p:66},{name:'NewsTrader',p:63},{name:'MarketMaker',p:60}],
+  [{name:'Statistician',p:63},{name:'Contrarian',p:48},{name:'DomainExpert',p:64},{name:'Optimist',p:66},{name:'Pessimist',p:50},{name:'CryptoAnalyst',p:65},{name:'NewsTrader',p:63},{name:'MarketMaker',p:61}],
+  [{name:'Statistician',p:63},{name:'Contrarian',p:50},{name:'DomainExpert',p:64},{name:'Optimist',p:65},{name:'Pessimist',p:52},{name:'CryptoAnalyst',p:65},{name:'NewsTrader',p:63},{name:'MarketMaker',p:62}]
+];
+const mktPct=62;
+const labels=['Independent','Evidence','Consensus','Rebuttal','Final'];
+const agentNames=Object.keys(AGENT_HEX);
+
+let animProgress=0;
+function animateDebate(){
+animProgress=Math.min(1,animProgress+0.015);
+drawDebate(animProgress);
+if(animProgress<1)requestAnimationFrame(animateDebate);
+}
+
+function drawDebate(progress){
+const cv=document.getElementById('debateCanvas');if(!cv)return;
+const c=cv.getContext('2d');
+const w=cv.width=cv.offsetWidth*2;const h=cv.height=(cv.offsetHeight||220)*2;
+c.scale(2,2);const dw=w/2,dh=h/2;c.clearRect(0,0,dw,dh);
+
+const pad={t:20,r:16,b:30,l:40};
+const pw=pad.l,ph=pad.t,cw=dw-pad.l-pad.r,ch=dh-pad.t-pad.b;
+const numR=5;
+let yMin=28,yMax=82;const yRange=yMax-yMin;
+const toX=i=>pw+i*(cw/(numR-1));
+const toY=v=>ph+ch*(1-(v-yMin)/yRange);
+
+// Grid
+c.strokeStyle='#1a2332';c.lineWidth=.5;
+for(let i=0;i<=4;i++){const y=ph+ch*i/4;c.beginPath();c.moveTo(pw,y);c.lineTo(pw+cw,y);c.stroke()}
+c.fillStyle='#4b5563';c.font='8px monospace';c.textAlign='right';
+for(let i=0;i<=4;i++){const y=ph+ch*i/4;c.fillText((yMax-yRange*i/4).toFixed(0)+'%',pw-4,y+3)}
+
+// X labels
+c.textAlign='center';c.font='bold 8px monospace';
+for(let i=0;i<numR;i++){
+c.fillStyle='#4b5563';c.fillText(labels[i],toX(i),ph+ch+14);
+c.beginPath();c.arc(toX(i),ph+ch+22,6,0,Math.PI*2);c.fillStyle='#1f2937';c.fill();
+c.fillStyle='#9ca3af';c.font='7px monospace';c.fillText(''+(i+1),toX(i),ph+ch+24.5);
+c.font='bold 8px monospace';
+}
+
+// Market line
+const mktY=toY(mktPct);
+c.strokeStyle='rgba(6,182,212,0.4)';c.lineWidth=1;c.setLineDash([4,4]);
+c.beginPath();c.moveTo(pw,mktY);c.lineTo(pw+cw,mktY);c.stroke();c.setLineDash([]);
+c.fillStyle='#06b6d4';c.font='bold 8px monospace';c.textAlign='left';
+c.fillText('MKT 62%',pw+cw+2,mktY+3);
+
+// Visible rounds based on animation
+const visR=Math.min(numR,Math.ceil(progress*numR+0.5));
+
+// Agent lines
+agentNames.forEach(name=>{
+const color=AGENT_HEX[name];
+const pts=[];
+for(let r=0;r<visR;r++){
+const agent=rounds[r].find(a=>a.name===name);
+if(agent)pts.push({x:toX(r),y:toY(agent.p),p:agent.p});
+}
+if(pts.length<1)return;
+
+c.beginPath();c.moveTo(pts[0].x,pts[0].y);
+for(let i=1;i<pts.length;i++){
+const cx1=(pts[i-1].x+pts[i].x)/2;
+let ty=pts[i].y;
+if(i===pts.length-1&&progress<1){
+const sub=progress*numR-Math.floor(progress*numR);
+ty=pts[i-1].y+(ty-pts[i-1].y)*Math.min(1,sub*2);
+}
+c.bezierCurveTo(cx1,pts[i-1].y,cx1,ty,pts[i].x,ty);
+}
+c.strokeStyle=color;c.lineWidth=2;c.globalAlpha=0.85;c.stroke();c.globalAlpha=1;
+
+pts.forEach((pt,i)=>{
+const isLast=i===pts.length-1;
+c.beginPath();c.arc(pt.x,pt.y,isLast?4:2.5,0,Math.PI*2);c.fillStyle=color;c.fill();
+if(isLast){c.beginPath();c.arc(pt.x,pt.y,1.5,0,Math.PI*2);c.fillStyle='#fff';c.fill();
+c.fillStyle=color;c.font='bold 8px monospace';c.textAlign='left';c.fillText(pt.p+'%',pt.x+6,pt.y+3)}
+});
+});
+
+// Consensus dashed line
+if(visR>1){
+c.beginPath();
+for(let r=0;r<visR;r++){
+const probs=rounds[r].map(a=>a.p).sort((a,b)=>a-b);
+const med=probs[Math.floor(probs.length/2)];
+const x=toX(r),y=toY(med);
+if(r===0)c.moveTo(x,y);
+else{const cx=(toX(r-1)+x)/2;const prevP=rounds[r-1].map(a=>a.p).sort((a,b)=>a-b);c.bezierCurveTo(cx,toY(prevP[Math.floor(prevP.length/2)]),cx,y,x,y)}
+}
+c.strokeStyle='#fbbf24';c.lineWidth=3;c.setLineDash([6,3]);c.globalAlpha=0.7;c.stroke();c.setLineDash([]);c.globalAlpha=1;
+}
+}
+
+// Legend
+const leg=document.getElementById('debateLegend');
+let lh='<div class="legend-item"><div class="legend-dot" style="background:var(--cyan)"></div>MKT</div>';
+lh+='<div class="legend-item"><div class="legend-dot" style="background:var(--yellow);border-radius:0"></div>Consensus</div>';
+agentNames.forEach(n=>{lh+=`<div class="legend-item"><div class="legend-dot" style="background:${AGENT_HEX[n]}"></div>${n}</div>`});
+leg.innerHTML=lh;
+
+// Equity curve
+function drawEquity(){
+const cv=document.getElementById('equityCanvas');const c=cv.getContext('2d');
+const w=cv.width=cv.offsetWidth*2;const h=cv.height=(cv.offsetHeight||140)*2;
+c.scale(2,2);const dw=w/2,dh=h/2;c.clearRect(0,0,dw,dh);
+const d=[500,498,502,505,503,510,508,515,512,520,518,525,522,530,528,535,540,537,545,542];
+const times=['9:00','9:15','9:30','9:45','10:00','10:15','10:30','10:45','11:00','11:15','11:30','11:45','12:00','12:15','12:30','12:45','13:00','13:15','13:30','13:45'];
+const pad={t:12,r:10,b:20,l:50};
+const pw2=pad.l,ph2=pad.t,cw2=dw-pad.l-pad.r,ch2=dh-pad.t-pad.b;
+const min=Math.min(...d)*0.998,max=Math.max(...d)*1.002,range=max-min||1;
+const toX2=i=>pw2+i*(cw2/(d.length-1));
+const toY2=v=>ph2+ch2*(1-(v-min)/range);
+
+c.strokeStyle='#1f2937';c.lineWidth=.5;
+for(let i=0;i<=4;i++){const y=ph2+ch2*i/4;c.beginPath();c.moveTo(pw2,y);c.lineTo(pw2+cw2,y);c.stroke()}
+c.fillStyle='#4b5563';c.font='8px monospace';c.textAlign='right';
+for(let i=0;i<=4;i++){const y=ph2+ch2*i/4;c.fillText('$'+(max-range*i/4).toFixed(0),pw2-4,y+3)}
+
+// $500 start line
+const sy=toY2(500);
+c.strokeStyle='#374151';c.lineWidth=.5;c.setLineDash([3,3]);c.beginPath();c.moveTo(pw2,sy);c.lineTo(pw2+cw2,sy);c.stroke();c.setLineDash([]);
+c.fillStyle='#4b5563';c.font='7px monospace';c.textAlign='left';c.fillText('$500 start',pw2+4,sy-3);
+
+// Gradient
+const grd=c.createLinearGradient(0,ph2,0,ph2+ch2);
+grd.addColorStop(0,'rgba(16,185,129,0.35)');grd.addColorStop(0.5,'rgba(16,185,129,0.1)');grd.addColorStop(1,'rgba(16,185,129,0)');
+c.beginPath();c.moveTo(toX2(0),toY2(d[0]));
+for(let i=1;i<d.length;i++){const cx=(toX2(i-1)+toX2(i))/2;c.bezierCurveTo(cx,toY2(d[i-1]),cx,toY2(d[i]),toX2(i),toY2(d[i]))}
+c.lineTo(toX2(d.length-1),ph2+ch2);c.lineTo(toX2(0),ph2+ch2);c.closePath();c.fillStyle=grd;c.fill();
+
+// Line
+const lg=c.createLinearGradient(toX2(0),0,toX2(d.length-1),0);
+lg.addColorStop(0,'rgba(16,185,129,0.3)');lg.addColorStop(1,'#34d399');
+c.beginPath();c.moveTo(toX2(0),toY2(d[0]));
+for(let i=1;i<d.length;i++){const cx=(toX2(i-1)+toX2(i))/2;c.bezierCurveTo(cx,toY2(d[i-1]),cx,toY2(d[i]),toX2(i),toY2(d[i]))}
+c.strokeStyle=lg;c.lineWidth=2.5;c.stroke();
+
+// Glow
+c.shadowColor='#10b981';c.shadowBlur=8;
+c.beginPath();c.moveTo(toX2(0),toY2(d[0]));
+for(let i=1;i<d.length;i++){const cx=(toX2(i-1)+toX2(i))/2;c.bezierCurveTo(cx,toY2(d[i-1]),cx,toY2(d[i]),toX2(i),toY2(d[i]))}
+c.strokeStyle='rgba(16,185,129,0.4)';c.lineWidth=1;c.stroke();c.shadowBlur=0;
+
+// Endpoint
+const ex=toX2(d.length-1),ey=toY2(d[d.length-1]);
+c.beginPath();c.arc(ex,ey,5,0,Math.PI*2);c.fillStyle='rgba(16,185,129,0.3)';c.fill();
+c.beginPath();c.arc(ex,ey,3,0,Math.PI*2);c.fillStyle='#10b981';c.fill();
+c.beginPath();c.arc(ex,ey,1.5,0,Math.PI*2);c.fillStyle='#fff';c.fill();
+c.fillStyle='#10b981';c.font='bold 9px monospace';c.textAlign='left';c.fillText('$542',ex+8,ey+3);
+
+// H/L
+const hi=d.indexOf(Math.max(...d)),lo=d.indexOf(Math.min(...d));
+c.fillStyle='rgba(16,185,129,0.6)';c.font='7px monospace';c.textAlign='center';c.fillText('H',toX2(hi),toY2(d[hi])-6);
+c.fillStyle='rgba(239,68,68,0.6)';c.fillText('L',toX2(lo),toY2(d[lo])+10);
+
+// Time labels
+c.fillStyle='#4b5563';c.font='7px monospace';c.textAlign='center';
+for(let i=0;i<times.length;i+=4){c.fillText(times[i],toX2(i),ph2+ch2+12)}
+}
+
+// Init
+requestAnimationFrame(()=>{animateDebate();drawEquity()});
+window.addEventListener('resize',()=>{animProgress=1;drawDebate(1);drawEquity()});
+    </script>
+</body>
+</html>

@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MiroFish — Debate Simulator</title>
+<style>
+:root{--bg:#0a0e17;--card-bg:#111827;--card-border:#1f2937;--text-primary:#e5e7eb;--text-secondary:#9ca3af;--text-muted:#6b7280;--green:#10b981;--red:#ef4444;--blue:#3b82f6;--yellow:#f59e0b;--purple:#8b5cf6;--cyan:#06b6d4}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:var(--bg);color:var(--text-primary);font-family:'Cascadia Code','Consolas',monospace;font-size:13px;padding:24px}
+
+.header{display:flex;align-items:center;gap:16px;margin-bottom:24px;padding-bottom:16px;border-bottom:1px solid var(--card-border)}
+.header .brand{font-size:18px;font-weight:700;color:var(--cyan);letter-spacing:2px}
+.header .title{font-size:14px;color:var(--text-secondary)}
+
+.layout{display:grid;grid-template-columns:360px 1fr;gap:20px;min-height:calc(100vh - 100px)}
+
+/* Control Panel */
+.control-panel{display:flex;flex-direction:column;gap:16px}
+.panel-card{background:var(--card-bg);border:1px solid var(--card-border);border-radius:8px;padding:16px}
+.panel-title{font-size:11px;color:var(--cyan);font-weight:700;letter-spacing:1px;margin-bottom:12px}
+
+.form-group{margin-bottom:12px}
+.form-label{font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:4px}
+.form-input{width:100%;padding:8px 12px;background:#0d1117;border:1px solid var(--card-border);border-radius:6px;color:var(--text-primary);font-family:inherit;font-size:12px;outline:none;transition:border-color .2s}
+.form-input:focus{border-color:var(--blue)}
+.form-select{width:100%;padding:8px 12px;background:#0d1117;border:1px solid var(--card-border);border-radius:6px;color:var(--text-primary);font-family:inherit;font-size:12px;outline:none;cursor:pointer}
+
+.agent-grid{display:flex;flex-direction:column;gap:6px}
+.agent-toggle{display:flex;align-items:center;gap:8px;padding:6px 10px;background:#0d1117;border:1px solid var(--card-border);border-radius:6px;cursor:pointer;transition:all .2s;user-select:none}
+.agent-toggle:hover{border-color:var(--blue)}
+.agent-toggle.active{border-color:var(--green);background:rgba(16,185,129,0.06)}
+.agent-toggle .dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;opacity:0.3;transition:opacity .2s}
+.agent-toggle.active .dot{opacity:1}
+.agent-toggle .name{font-size:11px;font-weight:600;flex:1}
+.agent-toggle .check{font-size:12px;color:var(--green);opacity:0;transition:opacity .2s}
+.agent-toggle.active .check{opacity:1}
+
+.slider-group{display:flex;align-items:center;gap:8px}
+.slider-group input[type=range]{flex:1;accent-color:var(--blue)}
+.slider-group .slider-value{width:36px;text-align:right;font-size:12px;font-weight:700;color:var(--cyan)}
+
+.btn-run{width:100%;padding:12px;background:linear-gradient(135deg,var(--blue),var(--purple));border:none;border-radius:8px;color:#fff;font-family:inherit;font-size:13px;font-weight:700;cursor:pointer;letter-spacing:1px;transition:transform .1s,opacity .2s}
+.btn-run:hover{transform:scale(1.02)}
+.btn-run:active{transform:scale(0.98)}
+.btn-run:disabled{opacity:0.4;cursor:not-allowed;transform:none}
+
+.presets{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.preset-btn{padding:4px 10px;background:#0d1117;border:1px solid var(--card-border);border-radius:4px;color:var(--text-secondary);font-family:inherit;font-size:10px;cursor:pointer;transition:all .2s}
+.preset-btn:hover{border-color:var(--cyan);color:var(--cyan)}
+
+/* Results Panel */
+.results-panel{display:flex;flex-direction:column;gap:16px}
+.result-card{background:var(--card-bg);border:1px solid var(--card-border);border-radius:8px;padding:16px}
+.result-card .title{font-size:11px;color:var(--cyan);font-weight:700;letter-spacing:1px;margin-bottom:12px}
+.result-card canvas{width:100%;height:300px}
+
+.stats-row{display:flex;gap:16px;flex-wrap:wrap}
+.stat-box{background:#0d1117;border:1px solid var(--card-border);border-radius:8px;padding:12px 16px;flex:1;min-width:120px}
+.stat-box .label{font-size:9px;color:var(--text-muted);text-transform:uppercase;letter-spacing:1px}
+.stat-box .value{font-size:20px;font-weight:700;margin-top:4px}
+.stat-box .value.green{color:var(--green)}.stat-box .value.red{color:var(--red)}.stat-box .value.cyan{color:var(--cyan)}.stat-box .value.yellow{color:var(--yellow)}
+
+.progress-bar{margin-top:8px;height:6px;background:#1a2332;border-radius:3px;overflow:hidden}
+.progress-fill{height:100%;background:linear-gradient(90deg,var(--blue),var(--purple));border-radius:3px;transition:width .3s;width:0%}
+
+.round-log{max-height:400px;overflow-y:auto;font-size:11px;line-height:1.6}
+.round-log .log-round{margin-bottom:12px;padding:8px 12px;background:#0d1117;border-radius:6px;border-left:3px solid var(--blue)}
+.round-log .log-round-title{font-weight:700;color:var(--cyan);margin-bottom:6px}
+.round-log .log-agent{display:flex;gap:8px;padding:3px 0;border-bottom:1px solid #1a2332}
+.round-log .log-agent:last-child{border-bottom:none}
+.round-log .log-name{font-weight:600;min-width:110px}
+.round-log .log-prob{font-weight:700;min-width:45px;text-align:right}
+.round-log .log-reason{color:var(--text-secondary);flex:1}
+
+.legend{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
+.legend-item{display:flex;align-items:center;gap:4px;font-size:10px;color:var(--text-muted)}
+.legend-dot{width:8px;height:8px;border-radius:50%}
+
+.empty-state{text-align:center;padding:40px;color:var(--text-muted)}
+
+.status-msg{font-size:11px;color:var(--yellow);margin-top:8px;min-height:18px}
+</style>
+</head>
+<body>
+<div class="header">
+    <span class="brand">MIROFISH</span>
+    <span class="title">DEBATE SIMULATOR — Test agent configurations before deploying</span>
+</div>
+
+<div class="layout">
+    <!-- Control Panel -->
+    <div class="control-panel">
+        <div class="panel-card">
+            <div class="panel-title">MARKET QUESTION</div>
+            <div class="presets">
+                <button class="preset-btn" onclick="setPreset('weather')">Weather</button>
+                <button class="preset-btn" onclick="setPreset('crypto')">Crypto</button>
+                <button class="preset-btn" onclick="setPreset('sports')">Sports</button>
+                <button class="preset-btn" onclick="setPreset('politics')">Politics</button>
+            </div>
+            <div class="form-group">
+                <div class="form-label">Question</div>
+                <input class="form-input" id="inputQuestion" placeholder="Will Bitcoin reach $100,000 by end of April?" value="Will the highest temperature in Seoul be above 20°C tomorrow?">
+            </div>
+            <div class="form-group">
+                <div class="form-label">Current Market Price (YES %)</div>
+                <div class="slider-group">
+                    <input type="range" min="1" max="99" value="45" id="inputPrice" oninput="document.getElementById('priceVal').textContent=this.value+'%'">
+                    <span class="slider-value" id="priceVal">45%</span>
+                </div>
+            </div>
+            <div class="form-group">
+                <div class="form-label">Context / Seed Data (optional)</div>
+                <textarea class="form-input" id="inputContext" rows="3" placeholder="Weather forecast: High 22°C, sunny..."></textarea>
+            </div>
+        </div>
+
+        <div class="panel-card">
+            <div class="panel-title">SELECT AGENTS</div>
+            <div class="agent-grid" id="agentGrid"></div>
+        </div>
+
+        <div class="panel-card">
+            <div class="panel-title">SETTINGS</div>
+            <div class="form-group">
+                <div class="form-label">Debate Rounds</div>
+                <div class="slider-group">
+                    <input type="range" min="1" max="5" value="5" id="inputRounds" oninput="document.getElementById('roundsVal').textContent=this.value">
+                    <span class="slider-value" id="roundsVal">5</span>
+                </div>
+            </div>
+        </div>
+
+        <button class="btn-run" id="btnRun" onclick="runSimulation()">▶ RUN SIMULATION</button>
+        <div class="status-msg" id="statusMsg"></div>
+    </div>
+
+    <!-- Results Panel -->
+    <div class="results-panel">
+        <div class="stats-row" id="statsRow">
+            <div class="stat-box"><div class="label">Consensus</div><div class="value" id="statConsensus">—</div></div>
+            <div class="stat-box"><div class="label">Edge vs Market</div><div class="value" id="statEdge">—</div></div>
+            <div class="stat-box"><div class="label">Spread</div><div class="value" id="statSpread">—</div></div>
+            <div class="stat-box"><div class="label">Convergence</div><div class="value" id="statConv">—</div></div>
+        </div>
+
+        <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+
+        <div class="result-card">
+            <div class="title">CONVERGENCE GRAPH</div>
+            <canvas id="simCanvas"></canvas>
+            <div class="legend" id="simLegend"></div>
+        </div>
+
+        <div class="result-card">
+            <div class="title">ROUND-BY-ROUND LOG</div>
+            <div class="round-log" id="roundLog">
+                <div class="empty-state">Configure agents and click RUN to start simulation</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+const AGENT_HEX={DataAnalyst:'#3b82f6',CalibrationExpert:'#8b5cf6',RiskAssessor:'#ef4444',EdgeHunter:'#10b981',Contrarian:'#f59e0b',CryptoAnalyst:'#f97316',NewsTrader:'#ec4899',MarketMaker:'#14b8a6'};
+
+const ALL_AGENTS = [
+    {name:'DataAnalyst',desc:'Quantitative data interpretation'},
+    {name:'CalibrationExpert',desc:'Probability calibration'},
+    {name:'RiskAssessor',desc:'Risk analysis & edge cases'},
+    {name:'EdgeHunter',desc:'Market mispricing detection'},
+    {name:'Contrarian',desc:'Devil\'s advocate'},
+    {name:'CryptoAnalyst',desc:'On-chain & macro-crypto'},
+    {name:'NewsTrader',desc:'Event-driven analysis'},
+    {name:'MarketMaker',desc:'Liquidity & microstructure'},
+];
+
+const TOKEN = new URLSearchParams(location.search).get('token') || new URLSearchParams(window.opener?.location?.search||'').get('token') || localStorage.getItem('mf_token') || '';
+function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML}
+async function authFetch(url,opts={}){
+    if(!opts.headers)opts.headers={};
+    if(TOKEN)opts.headers['Authorization']='Bearer '+TOKEN;
+    return fetch(url,opts);
+}
+
+let selectedAgents = new Set(['DataAnalyst','CalibrationExpert','RiskAssessor','EdgeHunter','Contrarian','CryptoAnalyst','NewsTrader','MarketMaker']);
+let simResult = null;
+
+// Build agent toggle grid
+function buildAgentGrid(){
+    const grid = document.getElementById('agentGrid');
+    grid.innerHTML = '';
+    ALL_AGENTS.forEach(a => {
+        const div = document.createElement('div');
+        div.className = 'agent-toggle' + (selectedAgents.has(a.name) ? ' active' : '');
+        div.innerHTML = `
+            <div class="dot" style="background:${AGENT_HEX[a.name]||'#888'}"></div>
+            <div class="name">${a.name}<br><span style="font-weight:400;font-size:9px;color:var(--text-muted)">${a.desc}</span></div>
+            <div class="check">✓</div>
+        `;
+        div.addEventListener('click', () => {
+            if(selectedAgents.has(a.name)) selectedAgents.delete(a.name);
+            else selectedAgents.add(a.name);
+            div.classList.toggle('active');
+        });
+        grid.appendChild(div);
+    });
+}
+buildAgentGrid();
+
+function setPreset(type){
+    const q = document.getElementById('inputQuestion');
+    const ctx = document.getElementById('inputContext');
+    const price = document.getElementById('inputPrice');
+    switch(type){
+        case 'weather':
+            q.value = 'Will the highest temperature in Seoul be above 20°C tomorrow?';
+            ctx.value = 'Weather forecast: High 22°C, partly cloudy. Historical avg for this date: 18°C.';
+            price.value = 45; break;
+        case 'crypto':
+            q.value = 'Will Bitcoin reach $100,000 by end of April 2026?';
+            ctx.value = 'Current BTC price: $84,500. 30-day trend: +12%. RSI: 62. Market sentiment: neutral-bullish.';
+            price.value = 30; break;
+        case 'sports':
+            q.value = 'Will Real Madrid beat Barcelona in the next El Clasico?';
+            ctx.value = 'Real Madrid last 5: WWDWW. Barcelona last 5: WLWDW. H2H last 5: Real 3W, Barca 1W, 1D.';
+            price.value = 55; break;
+        case 'politics':
+            q.value = 'Will the Democratic candidate win the 2028 US Presidential Election?';
+            ctx.value = 'Current polling average: Dem 48%, Rep 46%. Historical incumbency advantage: ~3%.';
+            price.value = 52; break;
+    }
+    document.getElementById('priceVal').textContent = price.value + '%';
+}
+
+async function runSimulation(){
+    const question = document.getElementById('inputQuestion').value.trim();
+    const mktPrice = parseInt(document.getElementById('inputPrice').value) / 100;
+    const context = document.getElementById('inputContext').value.trim();
+    const numRounds = parseInt(document.getElementById('inputRounds').value);
+    const agents = [...selectedAgents];
+
+    if(!question){alert('Please enter a market question');return}
+    if(agents.length < 2){alert('Select at least 2 agents');return}
+
+    const btn = document.getElementById('btnRun');
+    const status = document.getElementById('statusMsg');
+    btn.disabled = true;
+    btn.textContent = '⏳ RUNNING...';
+    status.textContent = 'Sending to simulation API...';
+
+    try{
+        const r = await authFetch('/api/simulate', {
+            method: 'POST',
+            headers: {'Content-Type':'application/json'},
+            body: JSON.stringify({question, market_price: mktPrice, context, agents, num_rounds: numRounds})
+        });
+        if(!r.ok){
+            const err = await r.text();
+            throw new Error('API error: ' + err);
+        }
+        const data = await r.json();
+        simResult = data;
+        renderSimResult(data, agents, mktPrice);
+        status.textContent = 'Simulation complete! Cost: $' + (data.cost_usd||0).toFixed(4);
+    }catch(e){
+        status.textContent = 'Error: ' + e.message;
+    }finally{
+        btn.disabled = false;
+        btn.textContent = '▶ RUN SIMULATION';
+    }
+}
+
+function renderSimResult(data, agentNames, mktPrice){
+    const rounds = data.rounds || [];
+    const numRounds = rounds.length;
+    const mktPct = mktPrice * 100;
+    const labels = ['Independent','Evidence','Consensus','Rebuttal','Final'].slice(0, numRounds);
+
+    const lastRound = rounds[numRounds-1] || [];
+    const validProbs = lastRound.filter(a=>a.probability>=0).map(a=>a.probability);
+    const median = validProbs.length ? [...validProbs].sort((a,b)=>a-b)[Math.floor(validProbs.length/2)] : 50;
+    const spread = validProbs.length ? Math.max(...validProbs)-Math.min(...validProbs) : 0;
+    const edge = median - mktPct;
+    const conv = spread<8?'HIGH':spread<15?'MID':'LOW';
+
+    // Stats
+    document.getElementById('statConsensus').textContent = median.toFixed(1)+'%';
+    document.getElementById('statConsensus').className = 'value yellow';
+    document.getElementById('statEdge').textContent = (edge>=0?'+':'')+edge.toFixed(1)+'%';
+    document.getElementById('statEdge').className = 'value '+(Math.abs(edge)>5?'green':'');
+    document.getElementById('statSpread').textContent = spread.toFixed(1)+'%';
+    document.getElementById('statConv').textContent = conv;
+    document.getElementById('statConv').style.color = conv==='HIGH'?'#34d399':conv==='MID'?'#fbbf24':'#fca5a5';
+
+    document.getElementById('progressFill').style.width = '100%';
+
+    // Draw graph
+    drawSimGraph(rounds, agentNames, mktPct, labels);
+
+    // Round log
+    const log = document.getElementById('roundLog');
+    log.innerHTML = '';
+    rounds.forEach((round, ri) => {
+        const div = document.createElement('div');
+        div.className = 'log-round';
+        const sorted = [...round].filter(a=>a.probability>=0).sort((a,b)=>b.probability-a.probability);
+        div.innerHTML = `<div class="log-round-title">Round ${ri+1}: ${labels[ri]||''}</div>` +
+            sorted.map(a => {
+                const color = AGENT_HEX[a.name]||'#888';
+                const prevRound = ri>0 ? rounds[ri-1].find(p=>p.name===a.name) : null;
+                const delta = prevRound ? a.probability - prevRound.probability : 0;
+                const deltaStr = ri>0 ? `<span style="color:${delta>=0?'var(--green)':'var(--red)'}">${delta>=0?'+':''}${delta.toFixed(1)}</span>` : '';
+                return `<div class="log-agent">
+                    <div class="log-name" style="color:${color}">${esc(a.name)}</div>
+                    <div class="log-prob">${a.probability.toFixed(1)}% ${deltaStr}</div>
+                    <div class="log-reason">${esc(a.reasoning||'')}</div>
+                </div>`;
+            }).join('');
+        log.appendChild(div);
+    });
+}
+
+function drawSimGraph(rounds, agentNames, mktPct, labels){
+    const cv = document.getElementById('simCanvas');
+    const c = cv.getContext('2d');
+    const dpr = 2;
+    const w = cv.width = cv.offsetWidth * dpr;
+    const h = cv.height = 300 * dpr;
+    c.scale(dpr,dpr);
+    const dw=w/dpr, dh=h/dpr;
+    c.clearRect(0,0,dw,dh);
+
+    const numRounds = rounds.length;
+    const pad = {t:20,r:16,b:32,l:44};
+    const cw2=dw-pad.l-pad.r, ch2=dh-pad.t-pad.b;
+
+    let allProbs=rounds.flatMap(r=>r.filter(a=>a.probability>=0).map(a=>a.probability)).concat([mktPct]);
+    let yMin=Math.max(0,Math.min(...allProbs)-8),yMax=Math.min(100,Math.max(...allProbs)+8);
+    if(yMax-yMin<20){const mid=(yMax+yMin)/2;yMin=Math.max(0,mid-15);yMax=Math.min(100,mid+15)}
+    const yRange=yMax-yMin||1;
+    const toX=i=>pad.l+i*(cw2/(numRounds-1||1));
+    const toY=v=>pad.t+ch2*(1-(v-yMin)/yRange);
+
+    c.strokeStyle='#1a2332';c.lineWidth=.5;
+    for(let i=0;i<=4;i++){const y=pad.t+ch2*i/4;c.beginPath();c.moveTo(pad.l,y);c.lineTo(pad.l+cw2,y);c.stroke()}
+    c.fillStyle='#4b5563';c.font='9px monospace';c.textAlign='right';
+    for(let i=0;i<=4;i++){const y=pad.t+ch2*i/4;c.fillText((yMax-yRange*i/4).toFixed(0)+'%',pad.l-5,y+3)}
+    c.textAlign='center';c.font='bold 9px monospace';
+    for(let i=0;i<numRounds;i++){c.fillStyle='#4b5563';c.fillText(labels[i]||('R'+(i+1)),toX(i),pad.t+ch2+16)}
+
+    const mktY=toY(mktPct);
+    c.strokeStyle='rgba(6,182,212,0.4)';c.lineWidth=1;c.setLineDash([5,3]);
+    c.beginPath();c.moveTo(pad.l,mktY);c.lineTo(pad.l+cw2,mktY);c.stroke();c.setLineDash([]);
+    c.fillStyle='#06b6d4';c.font='bold 9px monospace';c.textAlign='left';
+    c.fillText('MKT '+mktPct.toFixed(0)+'%',pad.l+cw2+3,mktY+3);
+
+    agentNames.forEach(name=>{
+        const color=AGENT_HEX[name]||'#888';
+        const points=[];
+        for(let r=0;r<numRounds;r++){
+            const agent=rounds[r].find(a=>a.name===name);
+            if(agent&&agent.probability>=0)points.push({x:toX(r),y:toY(agent.probability),prob:agent.probability});
+        }
+        if(!points.length)return;
+        c.beginPath();c.moveTo(points[0].x,points[0].y);
+        for(let i=1;i<points.length;i++){
+            const cx1=(points[i-1].x+points[i].x)/2;
+            c.bezierCurveTo(cx1,points[i-1].y,cx1,points[i].y,points[i].x,points[i].y);
+        }
+        c.strokeStyle=color;c.lineWidth=2;c.globalAlpha=0.85;c.stroke();c.globalAlpha=1;
+        points.forEach((p,i)=>{
+            const isLast=i===points.length-1;
+            c.beginPath();c.arc(p.x,p.y,isLast?4:2.5,0,Math.PI*2);c.fillStyle=color;c.fill();
+            if(isLast){c.beginPath();c.arc(p.x,p.y,1.5,0,Math.PI*2);c.fillStyle='#fff';c.fill();
+            c.fillStyle=color;c.font='bold 9px monospace';c.textAlign='left';c.fillText(p.prob.toFixed(0)+'%',p.x+6,p.y+3)}
+        });
+    });
+
+    if(numRounds>1){
+        c.beginPath();
+        for(let r=0;r<numRounds;r++){
+            const probs=rounds[r].filter(a=>a.probability>=0).map(a=>a.probability).sort((a,b)=>a-b);
+            if(!probs.length)continue;
+            const med=probs[Math.floor(probs.length/2)];
+            const x=toX(r),y=toY(med);
+            if(r===0)c.moveTo(x,y);else{const pp=rounds[r-1].filter(a=>a.probability>=0).map(a=>a.probability).sort((a,b)=>a-b);
+            const pm=pp.length?pp[Math.floor(pp.length/2)]:med;c.bezierCurveTo((toX(r-1)+x)/2,toY(pm),(toX(r-1)+x)/2,y,x,y)}
+        }
+        c.strokeStyle='#fbbf24';c.lineWidth=2.5;c.setLineDash([6,3]);c.globalAlpha=0.7;c.stroke();c.setLineDash([]);c.globalAlpha=1;
+    }
+
+    const lg=document.getElementById('simLegend');
+    let lh='<div class="legend-item"><div class="legend-dot" style="background:#06b6d4"></div>Market</div>';
+    lh+='<div class="legend-item"><div class="legend-dot" style="background:#fbbf24;border-radius:0"></div>Consensus</div>';
+    agentNames.forEach(n=>{lh+=`<div class="legend-item"><div class="legend-dot" style="background:${AGENT_HEX[n]||'#888'}"></div>${n}</div>`});
+    lg.innerHTML=lh;
+}
+</script>
+</body>
+</html>
