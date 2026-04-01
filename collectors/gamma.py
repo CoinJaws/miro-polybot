@@ -313,8 +313,14 @@ class GammaClient:
 
     def _enrich_market_resolution(self, m: Market, data: dict) -> Market:
         """Add resolution status fields to a Market from raw API data."""
-        m._resolved = bool(data.get("closed", False))
-        m._resolution = data.get("resolutionSource", "")
+        is_closed = bool(data.get("closed", False))
+        resolution_source = data.get("resolutionSource", "") or ""
+        m._resolution = resolution_source
+
+        # Only mark as resolved if BOTH closed AND has a resolution source
+        # Markets can be "closed" (trading halted) but not yet resolved (payout pending)
+        m._resolved = is_closed and len(resolution_source) > 0
+
         raw_prices = data.get("outcomePrices", "")
         if m._resolved and raw_prices:
             try:

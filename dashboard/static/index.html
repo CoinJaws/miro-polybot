@@ -1127,7 +1127,7 @@ return`<div style="display:flex;align-items:center;gap:6px;padding:4px 0;border-
 async function loadInitialData(){try{
 const[sr,tr,pr,dr,posr]=await Promise.all([authFetch('/api/status').catch(()=>null),authFetch('/api/trades?limit=30').catch(()=>null),authFetch('/api/pnl').catch(()=>null),authFetch('/api/debate').catch(()=>null),authFetch('/api/positions').catch(()=>null)]);
 if(sr&&sr.ok){const s=await sr.json();if(s.phase)handleStatusUpdate({phase:s.phase,cycle:s.cycle_count});if(s.stats)handlePnlUpdate(s.stats);if(s.last_signal)handleSignalUpdate(s.last_signal);if(s.budget){const b=s.budget;const budgetEl=document.getElementById('progressInfo');if(budgetEl&&b.daily_cost!=null)budgetEl.textContent='API: $'+b.daily_cost.toFixed(2)+'/$'+b.daily_budget.toFixed(2)}if(s.cycle_count)document.getElementById('topCycle').textContent=s.cycle_count;if(s.real_balance_usdc!=null){const ub=document.getElementById('usdcBalance');if(ub)ub.textContent='$'+s.real_balance_usdc.toFixed(2)}document.getElementById('apiDot').className='status-dot online';document.getElementById('apiStatus').textContent='ONLINE'}
-if(tr&&tr.ok){const{trades}=await tr.json();trades.filter(t=>t.direction!=='PASS').reverse().forEach(t=>addTradeRow(t));trades.forEach(t=>{if(t.market_question&&t.market_price)updateMarketOdds(t.market_question,t.market_price,t.direction)})}
+if(tr&&tr.ok){const{trades}=await tr.json();trades.reverse().forEach(t=>addTradeRow(t));trades.forEach(t=>{if(t.market_question&&t.market_price)updateMarketOdds(t.market_question,t.market_price,t.direction)})}
 // Load PNL history into equity curve (if no localStorage data yet)
 if(pr&&pr.ok&&equityHistory.balances.length<3){
 const{history}=await pr.json();
