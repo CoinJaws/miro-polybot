@@ -294,7 +294,7 @@ canvas{max-width:100%}
                 <div class="table-wrap" style="max-height:180px">
                     <table class="data-table" id="posTable">
                         <thead><tr>
-                            <th>MARKET</th><th>DIR</th><th>ENTRY</th><th>CURRENT</th><th>SIZE</th><th>UNRL PNL</th><th>STATUS</th>
+                            <th>MARKET</th><th>DIR</th><th>ENTRY</th><th>NOW</th><th>SIZE</th><th>PNL</th><th>RESOLVE</th>
                         </tr></thead>
                         <tbody id="posBody"></tbody>
                     </table>
@@ -617,11 +617,11 @@ const lblStep=Math.max(1,Math.floor(labels.length/5));
 for(let i=0;i<labels.length;i+=lblStep){c.fillText(labels[i],toX(i),ph+ch+12)}
 }
 
-function handlePositionUpdate(d){positionsMap[d.market_id]=d;renderPositions()}
+function handlePositionUpdate(d){if(d.status&&d.status!=='OPEN'){delete positionsMap[d.market_id]}else{positionsMap[d.market_id]=d}renderPositions()}
 function renderPositions(){
 const tb=document.getElementById('posBody');
 tb.innerHTML='';
-const positions=Object.values(positionsMap);
+const positions=Object.values(positionsMap).filter(p=>p.status==='OPEN');
 if(!positions.length){tb.innerHTML='<tr><td colspan="7" class="empty-state">No open positions</td></tr>';return}
 positions.forEach(p=>{
 const r=document.createElement('tr');
@@ -637,16 +637,19 @@ const entry=(p.entry_price*100).toFixed(1)+'%';
 const cur=(p.current_price*100).toFixed(1)+'%';
 const sz='$'+p.size_usd.toFixed(2);
 const uPnl=p.unrealized_pnl||0;
-const rPnl=p.realized_pnl;
-const isResolved=p.status&&p.status.startsWith('RESOLVED');
-const pnlVal=isResolved?rPnl:uPnl;
-const pnlColor=pnlVal>=0?'var(--green)':'var(--red)';
-const pnlStr=pnlVal>=0?'+$'+pnlVal.toFixed(2):'-$'+Math.abs(pnlVal).toFixed(2);
+const pnlColor=uPnl>=0?'var(--green)':'var(--red)';
+const pnlStr=uPnl>=0?'+$'+uPnl.toFixed(2):'-$'+Math.abs(uPnl).toFixed(2);
 const dc=dir==='BUY_YES'?'badge-yes':'badge-no';
-let sc='badge-dry';
-if(p.status==='RESOLVED_WIN')sc='badge-win';
-else if(p.status==='RESOLVED_LOSS')sc='badge-loss';
-r.innerHTML=`<td title="${esc(p.market_question)}">${esc(q)}</td><td><span class="badge ${dc}">${esc(dir.replace('BUY_',''))}</span></td><td>${esc(entry)}</td><td>${esc(cur)}</td><td>${esc(sz)}</td><td style="color:${pnlColor};font-weight:600">${esc(pnlStr)}</td><td><span class="badge ${sc}">${esc(p.status||'OPEN')}</span></td>`;
+const rt=p.resolve_type||'';
+const rd=p.resolve_date||'';
+let rbadge='badge-dry';
+let rlabel=rd||'?';
+if(rt==='WEATHER'){rbadge='badge-yes';rlabel=rd}
+else if(rt==='SPORTS'){rbadge='badge-yes';rlabel='Match end'}
+else if(rt==='DAILY'||rt==='EVENT'||rt==='SHORT'){rbadge='badge-dry';rlabel=rd}
+else if(rt==='MEDIUM'){rbadge='badge-pass';rlabel=rd}
+else if(rt==='LONG-TERM'){rbadge='badge-loss';rlabel=rd}
+r.innerHTML=`<td title="${esc(p.market_question)}">${esc(q)}</td><td><span class="badge ${dc}">${esc(dir.replace('BUY_',''))}</span></td><td>${esc(entry)}</td><td>${esc(cur)}</td><td>${esc(sz)}</td><td style="color:${pnlColor};font-weight:600">${esc(pnlStr)}</td><td><span class="badge ${rbadge}" title="${esc(rt)}">${esc(rlabel)}</span></td>`;
 tb.appendChild(r);
 });
 }
@@ -1165,7 +1168,7 @@ handleDebateUpdate(debate);
 if(posr&&posr.ok){
 const{positions}=await posr.json();
 if(positions&&positions.length){
-positions.forEach(p=>{if(p.market_id)positionsMap[p.market_id]=p});
+positions.filter(p=>p.status==='OPEN').forEach(p=>{if(p.market_id)positionsMap[p.market_id]=p});
 renderPositions();
 }}
 loadAgentStats();
