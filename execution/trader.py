@@ -142,7 +142,30 @@ class PolyTrader:
 
         try:
             from py_clob_client.order_builder.constants import SELL
-            from py_clob_client.clob_types import MarketOrderArgs, OrderType
+            from py_clob_client.clob_types import MarketOrderArgs, OrderType, BalanceAllowanceParams, AssetType
+
+            # Ensure allowance for this specific token before selling
+            try:
+                params = BalanceAllowanceParams(asset_type=AssetType.CONDITIONAL, token_id=token_id)
+                await asyncio.to_thread(self._client.update_balance_allowance, params)
+            except Exception as ae:
+                print(f"[Trader] Allowance update note: {str(ae)[:100]}")
+
+            # Check actual token balance on exchange to avoid over-selling
+            try:
+                bal_params = BalanceAllowanceParams(asset_type=AssetType.CONDITIONAL, token_id=token_id)
+                bal_result = await asyncio.to_thread(self._client.get_balance_allowance, bal_params)
+                actual_balance = int(bal_result.get("balance", "0")) / 1_000_000
+                if actual_balance < shares:
+                    print(f"[Trader] Adjusting sell: requested {shares:.4f} but only {actual_balance:.4f} available")
+                    shares = actual_balance
+                if shares < 0.01:
+                    sell_info["status"] = "FAILED"
+                    sell_info["error"] = f"Insufficient token balance: {actual_balance:.4f}"
+                    print(f"[Trader] SELL SKIP: no shares on exchange for {market_question[:40]}")
+                    return sell_info
+            except Exception as be:
+                print(f"[Trader] Balance check note: {str(be)[:100]}")
 
             order_args = MarketOrderArgs(
                 token_id=token_id,
@@ -166,24 +189,61 @@ class PolyTrader:
             return sell_info
 
     async def get_recent_trades(self, since_hours: int = 24) -> list:
-        """Fetch recent trades from Polymarket CLOB API for reconciliation."""
+        """Fetch recent trades from Polymarket CLOB API with pagination for reconciliation."""
         await self._init_client()
         if not self._client:
             return []
         try:
             from py_clob_client.clob_types import TradeParams
             after_ts = int((datetime.now(timezone.utc) - timedelta(hours=since_hours)).timestamp())
-            params = TradeParams(maker_address=settings.POLY_FUNDER_ADDRESS, after=str(after_ts))
-            result = await asyncio.to_thread(self._client.get_trades, params)
-            trades = result if isinstance(result, list) else result.get("data", [])
-            print(f"[Reconcile] Fetched {len(trades)} trades from last {since_hours}h")
-            return trades
+            all_trades = []
+            cursor = None
+            max_pages = 10  # Safety limit
+
+            for page in range(max_pages):
+                params = TradeParams(maker_address=settings.POLY_FUNDER_ADDRESS, after=str(after_ts))
+                if cursor:
+                    params.id = cursor  # pagination cursor
+                result = await asyncio.to_thread(self._client.get_trades, params)
+
+                if isinstance(result, list):
+                    trades = result
+                    all_trades.extend(trades)
+                    break  # No pagination info
+                else:
+                    trades = result.get("data", [])
+                    all_trades.extend(trades)
+                    next_cursor = result.get("next_cursor", "")
+                    if not next_cursor or next_cursor == "LTE" or len(trades) == 0:
+                        break
+                    cursor = next_cursor
+
+            print(f"[Reconcile] Fetched {len(all_trades)} trades from last {since_hours}h ({page+1} pages)")
+            return all_trades
         except Exception as e:
             print(f"[Reconcile] Failed to fetch trades: {str(e)[:150]}")
             return []
 
     async def get_balance_usdc(self) -> float:
-        """Fetch real USDC balance from Polymarket (Polygon chain)."""
+        """Fetch real USDC balance from Polymarket Exchange (not on-chain).
+        Polymarket holds USDC inside its exchange contract, not in the wallet."""
+        await self._init_client()
+
+        # Method 1: CLOB API (Exchange internal balance — the real available USDC)
+        if self._client and self._client.creds:
+            try:
+                from py_clob_client.clob_types import BalanceAllowanceParams, AssetType
+                result = await asyncio.to_thread(
+                    self._client.get_balance_allowance,
+                    BalanceAllowanceParams(asset_type=AssetType.COLLATERAL),
+                )
+                raw_balance = int(result.get("balance", "0"))
+                balance = raw_balance / 1_000_000  # USDC 6 decimals
+                return round(balance, 2)
+            except Exception as e:
+                print(f"[Trader] Exchange balance failed, falling back to on-chain: {e}")
+
+        # Method 2: Fallback to on-chain USDC (may show $0 if funds are in exchange)
         if not settings.POLY_FUNDER_ADDRESS:
             return -1.0
         try:
@@ -217,6 +277,32 @@ class PolyTrader:
         except Exception as e:
             print(f"[Trader] Balance fetch failed: {e}")
             return -1.0
+
+    async def get_token_balance(self, token_id: str) -> float:
+        """Check how many shares of a specific token we actually hold on exchange."""
+        await self._init_client()
+        if not self._client or not self._client.creds:
+            return -1.0
+        try:
+            from py_clob_client.clob_types import BalanceAllowanceParams, AssetType
+            params = BalanceAllowanceParams(asset_type=AssetType.CONDITIONAL, token_id=token_id)
+            result = await asyncio.to_thread(
+                self._client.get_balance_allowance, params
+            )
+            raw = int(result.get("balance", "0"))
+            # Conditional tokens have 6 decimals like USDC
+            return raw / 1_000_000
+        except Exception as e:
+            return -1.0
+
+    async def get_token_balances_batch(self, token_ids: list) -> dict:
+        """Check balances for multiple tokens. Returns {token_id: shares}."""
+        results = {}
+        for tid in token_ids:
+            bal = await self.get_token_balance(tid)
+            if bal >= 0:
+                results[tid] = bal
+        return results
 
     async def get_open_orders(self) -> list:
         """Fetch open orders from Polymarket."""

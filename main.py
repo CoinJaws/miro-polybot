@@ -36,6 +36,51 @@ from execution.trader import PolyTrader
 from execution.logger import TradeLogger
 from execution.exit_manager import ExitManager
 from execution.api_budget import get_budget_tracker
+import re as _re_global
+
+
+def parse_resolve_info(question: str) -> tuple:
+    """Parse resolution type and estimated date from market question.
+    Returns (resolve_type, resolve_date, days_estimate)."""
+    ql = question.lower()
+
+    # Weather: "temperature in X on April 6" → resolves that day
+    if any(kw in ql for kw in ['temperature', 'highest temp', 'lowest temp']):
+        m = _re_global.search(r'(january|february|march|april|may|june|july|august|september|october|november|december)\s+(\d+)', ql)
+        if m:
+            month_str, day = m.group(1).title(), m.group(2)
+            return "WEATHER", f"{month_str} {day}", 3
+
+    # Sports: "X vs Y" → resolves after match (same day)
+    if any(kw in ql for kw in [' vs.', ' vs ', 'o/u ', 'both teams', 'sets o/u', 'map 1 winner', 'map 2 winner']):
+        return "SPORTS", "After match", 1
+
+    # Tweet/post counts with date ranges
+    if any(kw in ql for kw in ['tweet', 'post ']):
+        m = _re_global.search(r'(april|march|may)\s+(\d+)', ql)
+        if m:
+            return "EVENT", f"{m.group(1).title()} {m.group(2)}", 5
+
+    # Specific known long-term markets
+    if 'fields medal' in ql:
+        return "LONG-TERM", "Jul 2026", 120
+    if 'wimbledon' in ql:
+        return "LONG-TERM", "Jul 2026", 120
+    if 'senate' in ql or 'election' in ql:
+        return "LONG-TERM", "Nov 2026", 240
+    if 'by june' in ql:
+        return "MEDIUM", "Jun 2026", 60
+    if 'by may' in ql or 'end of may' in ql:
+        return "MEDIUM", "May 2026", 30
+    if 'by december' in ql or 'by dec' in ql:
+        return "LONG-TERM", "Dec 2026", 270
+    if 'end of april' in ql or 'in april' in ql:
+        return "SHORT", "Apr 2026", 30
+    if 'end of day' in ql or 'close above' in ql or 'close below' in ql:
+        return "DAILY", "Today/Tomorrow", 2
+
+    return "UNKNOWN", "", 30
+
 
 # Global state for dashboard
 current_state = {
@@ -80,6 +125,15 @@ async def run_cycle(
     print(f"[Cycle {cycle_num}] {cycle_start.strftime('%Y-%m-%d %H:%M:%S UTC')}")
     print(f"{'='*60}")
 
+    # ── PRE-CYCLE RECONCILIATION ─────────────────────────
+    # Quick sync before each cycle to catch any drift
+    if settings.is_live_trading:
+        try:
+            exchange_trades = await trader.get_recent_trades(since_hours=168)  # 7 days
+            logger.reconcile_with_exchange(exchange_trades)
+        except Exception as e:
+            print(f"[Cycle {cycle_num}] Pre-cycle reconcile failed (non-fatal): {e}")
+
     # Fetch real Polymarket USDC balance
     real_balance = -1.0
     try:
@@ -92,16 +146,47 @@ async def run_cycle(
     except Exception as e:
         print(f"[Balance] Failed to fetch: {e}")
 
-    # STEP 0: Update open positions with current market prices
+    # ── BALANCE-BASED RESOLUTION DETECTION ───────────────
+    # Check actual token balances on exchange to detect resolved positions
+    # (Resolution doesn't show up in trade history — only share balances change)
+    if settings.is_live_trading:
+        open_tokens = [
+            p.get("token_id", "") for p in logger.open_positions
+            if p["status"] == "OPEN" and p.get("token_id")
+        ]
+        if open_tokens:
+            try:
+                token_balances = await trader.get_token_balances_batch(open_tokens)
+                if token_balances:
+                    resolved = logger.resolve_by_exchange_balances(token_balances)
+                    if resolved > 0:
+                        # Refresh balance after resolution (USDC may have increased)
+                        real_balance = await trader.get_balance_usdc()
+                        if real_balance >= 0:
+                            current_state["real_balance_usdc"] = real_balance
+                            print(f"[Balance] Updated after resolution: ${real_balance:.2f}")
+            except Exception as e:
+                print(f"[Balance-Resolve] Check failed (non-fatal): {e}")
+
+    # STEP 0: Update open positions with current market prices (token_id based — reliable)
     open_pos = [p for p in logger.open_positions if p["status"] == "OPEN"]
     if open_pos:
         current_state["phase"] = "UPDATING"
         await broadcast("status_update", {"phase": "UPDATING", "cycle": cycle_num})
-        open_ids = list(set(p["market_id"] for p in open_pos))
-        print(f"[Step 0] Updating {len(open_ids)} open positions...")
-        market_data = await gamma.fetch_markets_by_ids(open_ids)
-        updated = logger.update_positions(market_data)
-        print(f"[Step 0] Updated {updated} positions")
+        open_tokens = list(set(
+            p.get("token_id", "") for p in open_pos if p.get("token_id")
+        ))
+        print(f"[Step 0] Updating {len(open_pos)} positions via {len(open_tokens)} token IDs...")
+        if open_tokens:
+            token_data = await gamma.fetch_markets_by_token_ids(open_tokens)
+            updated = logger.update_positions_by_token(token_data)
+            print(f"[Step 0] Updated {updated} positions (token lookup: {len(token_data)}/{len(open_tokens)} found)")
+        else:
+            # Fallback: positions without token_id (shouldn't happen normally)
+            open_ids = list(set(p["market_id"] for p in open_pos))
+            market_data = await gamma.fetch_markets_by_ids(open_ids)
+            updated = logger.update_positions(market_data)
+            print(f"[Step 0] Updated {updated} positions (fallback conditionId lookup)")
 
         # Update tracker with resolved markets
         if tracker:
@@ -111,7 +196,7 @@ async def run_cycle(
                                   (p["direction"] == "BUY_NO" and p["status"] == "RESOLVED_LOSS")
                     tracker.resolve_market(p["market_id"], outcome_yes)
 
-        # Broadcast position updates
+        # Broadcast position updates (with resolution info)
         for p in logger.open_positions:
             await broadcast("position_update", {
                 "market_id": p["market_id"],
@@ -123,30 +208,28 @@ async def run_cycle(
                 "unrealized_pnl": p.get("unrealized_pnl", 0),
                 "realized_pnl": p.get("realized_pnl"),
                 "status": p["status"],
+                "resolve_type": p.get("resolve_type", ""),
+                "resolve_date": p.get("resolve_date", ""),
             })
 
     # STEP 0.5: Evaluate exits on open positions
     if exit_manager and open_pos:
+        # EXIT DISABLED — 매도 판단 중지 (포지션은 만기 resolution까지 보유)
         exit_signals = exit_manager.evaluate_exits(logger.open_positions)
-        for sig in exit_signals:
-            print(f"[Exit] Signal: {sig.reason} | {sig.market_question[:40]} | "
-                  f"ROI: {sig.roi_pct:+.1f}% | PNL: ${sig.unrealized_pnl:+.2f}")
-            sell_result = await trader.place_sell_order(
-                sig.token_id, sig.shares, sig.market_question
-            )
-            if sell_result.get("status") in ("FILLED", "DRY_RUN"):
-                # Calculate realized PNL from current market value
-                logger.close_position(
-                    sig.market_id, sell_result, sig.unrealized_pnl, sig.reason
-                )
-            else:
-                print(f"[Exit] Sell failed for {sig.market_question[:40]}, will retry next cycle")
+        if exit_signals:
+            print(f"[Exit] DISABLED - {len(exit_signals)} signal(s) detected but selling is OFF")
+            for sig in exit_signals:
+                print(f"[Exit] (LOG ONLY) {sig.reason} | {sig.market_question[:40]} | "
+                      f"ROI: {sig.roi_pct:+.1f}% | PNL: ${sig.unrealized_pnl:+.2f}")
 
     # STEP 1: Data Collection
     current_state["phase"] = "COLLECTING"
     await broadcast("status_update", {"phase": "COLLECTING", "cycle": cycle_num})
 
-    markets = await gamma.fetch_active_markets(limit=settings.MAX_MARKETS)
+    markets = await gamma.fetch_active_markets(
+        limit=settings.MAX_MARKETS,
+        exclude_crypto=getattr(settings, 'EXCLUDE_CRYPTO', False),
+    )
     if not markets:
         print("[Cycle] No markets found, skipping")
         return
@@ -159,7 +242,14 @@ async def run_cycle(
 
     for idx, market in enumerate(markets):
         if idx > 0:
-            await asyncio.sleep(8)  # Rate limit: 50 req/min, 5 agents x 3 rounds
+            await asyncio.sleep(3)  # Rate limit between markets
+
+        # Pre-filter: skip long-term markets (>90 days to resolution)
+        _rtype, _rdate, _rdays = parse_resolve_info(market.question)
+        if _rdays > 90:
+            print(f"[Filter] SKIP long-term ({_rtype}, ~{_rdays}d): {market.question[:50].encode('ascii', 'replace').decode('ascii')}")
+            pass_count += 1
+            continue
 
         # Pre-filter: skip low-quality market types before wasting API calls
         q_lower = market.question.lower()
@@ -482,6 +572,17 @@ async def run_cycle(
             await broadcast("signal_update", _sig)
             continue
 
+        # Opinion-only edge sanity check: if edge > 25% without data model,
+        # our agents are probably wrong — the market (thousands of participants) is more likely correct
+        if not has_data_model and edge_result.edge > 0.25:
+            print(f"[Step 3] PASS - Opinion edge {edge_result.edge:.1%} too large (>25%), likely bot error")
+            logger.log_pass(
+                market.id, market.question, "opinion_edge_too_large",
+                p_swarm, market.yes_price, edge_result.edge,
+            )
+            pass_count += 1
+            continue
+
         # Edge detected - ask Claude for judgment
         await broadcast("status_update", {
             "phase": "JUDGING",
@@ -508,19 +609,29 @@ async def run_cycle(
             continue
 
         # Also skip if Claude confidence is too low
-        if judgment.confidence < 45:
+        if judgment.confidence < 60:
             logger.log_pass(
                 market.id, market.question,
                 f"low_judge_confidence: {judgment.confidence:.0f}%",
                 p_swarm, market.yes_price, edge_result.edge,
             )
             pass_count += 1
-            print(f"[Step 3] PASS - Claude confidence {judgment.confidence:.0f}% < 65%")
+            print(f"[Step 3] PASS - Claude confidence {judgment.confidence:.0f}% < 60%")
             continue
 
         # ── RISK GUARDS ──────────────────────────────────────
-        # Guard 1: No duplicate positions on same market (strict: zero tolerance)
-        # Compare by Gamma ID, condition_id, AND token_id to catch all formats
+        # Guard 0: 한번 판 마켓은 영구 재진입 금지 (사고팔고 반복 원천 차단)
+        if logger.is_on_cooldown(market.question, cooldown_hours=9999):
+            logger.log_pass(
+                market.id, market.question, "sold_permanently_blocked",
+                p_swarm, market.yes_price, edge_result.edge,
+            )
+            pass_count += 1
+            print(f"[Step 3] SKIP - Previously sold: re-entry permanently blocked")
+            continue
+
+        # Guard 1: 같은 마켓 누적 베팅 허용 (방향 동일할 때만)
+        # 기존 포지션과 같은 방향이면 추가 베팅 OK, 반대 방향이면 차단
         market_ids_to_check = {market.id, market.condition_id}
         market_tokens = set(market.clob_token_ids) if market.clob_token_ids else set()
         existing = [p for p in logger.open_positions
@@ -529,32 +640,68 @@ async def run_cycle(
                         p.get("token_id", "") in market_tokens
                     )]
         if existing:
-            logger.log_pass(
-                market.id, market.question, "duplicate_market",
-                p_swarm, market.yes_price, edge_result.edge,
-            )
-            pass_count += 1
-            print(f"[Step 3] SKIP - Already have {len(existing)} position(s) on this market")
-            continue
+            # 같은 방향이면 누적 베팅 허용 (최대 3회)
+            same_dir = [p for p in existing if p.get("direction") == edge_result.direction]
+            diff_dir = [p for p in existing if p.get("direction") != edge_result.direction]
+            if diff_dir:
+                logger.log_pass(
+                    market.id, market.question, "opposite_direction_blocked",
+                    p_swarm, market.yes_price, edge_result.edge,
+                )
+                pass_count += 1
+                print(f"[Step 3] SKIP - Existing position in opposite direction")
+                continue
+            if len(same_dir) >= 3:
+                logger.log_pass(
+                    market.id, market.question, "max_accumulation",
+                    p_swarm, market.yes_price, edge_result.edge,
+                )
+                pass_count += 1
+                print(f"[Step 3] SKIP - Already {len(same_dir)} positions on this market (max 3)")
+                continue
+            existing_total = sum(p.get("size_usd", 0) for p in same_dir)
+            print(f"[Step 3] ACCUMULATE - Adding to existing {len(same_dir)} position(s) (${existing_total:.2f} invested)")
 
-        # Guard 2: Block similar market questions (prevent near-duplicate exposure)
-        # e.g., "Bitcoin $74,000" and "Bitcoin $76,000" are correlated
+        # Guard 2: Block similar/correlated market questions
+        # e.g., "Seoul temperature above 20C" and "Seoul temperature above 18C" are correlated
         existing_questions = [
-            p.get("market_question", "").lower()[:40]
+            p.get("market_question", "").lower()
             for p in logger.open_positions if p["status"] == "OPEN"
         ]
-        q_prefix = market.question.lower()[:40]
-        similar_count = sum(1 for eq in existing_questions if eq == q_prefix)
+        q_lower_full = market.question.lower()
+
+        # 2a: Same 40-char prefix check (original)
+        q_prefix = q_lower_full[:40]
+        similar_count = sum(1 for eq in existing_questions if eq[:40] == q_prefix)
         if similar_count >= 2:
             pass_count += 1
             print(f"[Step 3] SKIP - {similar_count} similar questions already open")
             continue
 
-        # Guard 3: Total exposure cap (max 60% of bankroll)
+        # 2b: Same city correlation guard (max 4 positions per city for weather markets)
+        # 동일 도시라도 수익 가능성 높으면 허용 (2 → 4로 완화)
+        if hasattr(market, '_is_weather') and market._is_weather:
+            from collectors.weather import WeatherCollector as _WC
+            this_city = (_WC.extract_weather_info(market.question) or {}).get("city", "")
+            if this_city:
+                city_count = 0
+                for eq in existing_questions:
+                    eq_info = _WC.extract_weather_info(eq) or {}
+                    if eq_info.get("city", "").lower() == this_city.lower():
+                        city_count += 1
+                if city_count >= 4:
+                    pass_count += 1
+                    print(f"[Step 3] SKIP - Already {city_count} positions on {this_city} weather")
+                    continue
+
+        # Guard 3: Total exposure cap (dynamic — based on total portfolio value)
+        # Portfolio = USDC balance + open position cost
+        # This allows reinvestment as positions settle and USDC returns
         open_exposure = sum(
             p["size_usd"] for p in logger.open_positions if p["status"] == "OPEN"
         )
-        max_exposure = settings.BANKROLL * 0.6  # 60% cap
+        portfolio_value = max(settings.BANKROLL, open_exposure + (real_balance if real_balance >= 0 else 0))
+        max_exposure = portfolio_value * 0.85  # 85% of portfolio (15% cash reserve)
         if open_exposure >= max_exposure:
             logger.log_pass(
                 market.id, market.question,
@@ -562,33 +709,30 @@ async def run_cycle(
                 p_swarm, market.yes_price, edge_result.edge,
             )
             pass_count += 1
-            print(f"[Step 3] SKIP - Exposure ${open_exposure:.0f} >= cap ${max_exposure:.0f}")
+            print(f"[Step 3] SKIP - Exposure ${open_exposure:.0f} >= cap ${max_exposure:.0f} (portfolio ${portfolio_value:.0f})")
             continue
 
-        # Guard 4: Max open unique markets (diversification)
+        # Guard 4: Max open unique markets (scaled with portfolio)
         open_market_ids = set(
             p["market_id"] for p in logger.open_positions if p["status"] == "OPEN"
         )
-        if len(open_market_ids) >= 15:
+        max_markets = max(15, int(portfolio_value / 5))  # ~1 market per $5, min 15
+        if len(open_market_ids) >= max_markets:
             logger.log_pass(
                 market.id, market.question, "max_open_markets",
                 p_swarm, market.yes_price, edge_result.edge,
             )
             pass_count += 1
-            print(f"[Step 3] SKIP - Already have {len(open_market_ids)} open markets")
+            print(f"[Step 3] SKIP - Already have {len(open_market_ids)}/{max_markets} open markets")
             continue
         # ── END RISK GUARDS ─────────────────────────────────
 
-        # Calculate position size (confidence-scaled)
-        # Data-backed markets get 2x Kelly (higher confidence in edge)
-        effective_kelly = settings.KELLY_FRACTION
-        if has_data_model and data_confidence >= 0.4:
-            effective_kelly = settings.KELLY_FRACTION * 2.0  # Double Kelly for data-backed
-
+        # Calculate position size (confidence-scaled + data-quality boost)
         position_size = calculate_position_size(
             p_swarm, market.yes_price, edge_result.direction,
             confidence=confidence,
-            kelly_fraction=effective_kelly,
+            kelly_fraction=settings.KELLY_FRACTION,
+            data_confidence=data_confidence if has_data_model else 0.0,
         )
 
         # Polymarket minimum order is $1 — enforce floor
@@ -604,8 +748,10 @@ async def run_cycle(
             pass_count += 1
             continue
 
-        # Cap position to remaining exposure room
+        # Cap position to remaining exposure room AND available USDC
         remaining_room = max_exposure - open_exposure
+        if real_balance >= 0:
+            remaining_room = min(remaining_room, real_balance)
         if position_size > remaining_room:
             position_size = round(remaining_room, 2)
             if position_size < MIN_ORDER_USD:
@@ -650,9 +796,16 @@ async def run_cycle(
             "kelly_fraction": settings.KELLY_FRACTION,
             "status": order_result.get("status", "UNKNOWN"),
             "pnl": None,
+            "resolve_type": _rtype,
+            "resolve_date": _rdate,
         }
         logger.log_trade(trade_record)
         trade_count += 1
+
+        # Decrement running balance after successful trade to prevent overspend in same cycle
+        if order_result.get("status") == "FILLED" and real_balance >= 0:
+            real_balance -= position_size
+            print(f"[Balance] Remaining USDC (estimated): ${real_balance:.2f}")
 
         await broadcast("trade_update", trade_record)
 
@@ -741,7 +894,7 @@ async def main():
     if settings.is_live_trading:
         print("[Startup] Reconciling with Polymarket...")
         try:
-            exchange_trades = await trader.get_recent_trades(since_hours=72)
+            exchange_trades = await trader.get_recent_trades(since_hours=720)  # 30 days
             logger.reconcile_with_exchange(exchange_trades)
         except Exception as e:
             print(f"[Startup] Reconciliation failed (non-fatal): {e}")
@@ -784,21 +937,38 @@ async def main():
         except Exception as e:
             print(f"[Startup] Enrichment failed (non-fatal): {e}")
 
-    # Update all open positions with latest market data
-    open_ids = list(set(
-        p["market_id"] for p in logger.open_positions if p["status"] == "OPEN"
+    # Update all open positions with latest market data (token_id based — reliable)
+    open_startup_tokens = list(set(
+        p.get("token_id", "") for p in logger.open_positions
+        if p["status"] == "OPEN" and p.get("token_id")
     ))
-    if open_ids:
-        print(f"[Startup] Updating {len(open_ids)} open positions...")
+    if open_startup_tokens:
+        print(f"[Startup] Updating {len(open_startup_tokens)} open positions via token IDs...")
         try:
-            market_data = await gamma.fetch_markets_by_ids(open_ids)
-            updated = logger.update_positions(market_data)
+            token_data = await gamma.fetch_markets_by_token_ids(open_startup_tokens)
+            updated = logger.update_positions_by_token(token_data)
             stats = logger.get_stats()
-            print(f"[Startup] Updated {updated} positions | "
+            print(f"[Startup] Updated {updated} positions (token lookup: {len(token_data)}/{len(open_startup_tokens)} found) | "
                   f"Balance: ${stats['virtual_balance']:.2f} | "
                   f"PNL: ${stats['total_pnl']:+.2f}")
         except Exception as e:
             print(f"[Startup] Position update failed: {e}")
+    else:
+        # Fallback for positions without token_id
+        open_ids = list(set(
+            p["market_id"] for p in logger.open_positions if p["status"] == "OPEN"
+        ))
+        if open_ids:
+            print(f"[Startup] Updating {len(open_ids)} positions (fallback conditionId)...")
+            try:
+                market_data = await gamma.fetch_markets_by_ids(open_ids)
+                updated = logger.update_positions(market_data)
+                stats = logger.get_stats()
+                print(f"[Startup] Updated {updated} positions | "
+                      f"Balance: ${stats['virtual_balance']:.2f} | "
+                      f"PNL: ${stats['total_pnl']:+.2f}")
+            except Exception as e:
+                print(f"[Startup] Position update failed: {e}")
     print()
 
     # Start dashboard server

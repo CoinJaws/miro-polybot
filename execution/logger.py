@@ -35,10 +35,13 @@ def _read_jsonl(filepath: str, limit: Optional[int] = None) -> List[dict]:
 
 
 def _write_jsonl(filepath: str, records: List[dict]):
+    """Atomic write: write to temp file first, then replace original."""
     _ensure_dir()
-    with open(filepath, "w", encoding="utf-8") as f:
+    tmp_path = filepath + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
         for r in records:
             f.write(json.dumps(r, ensure_ascii=False, default=str) + "\n")
+    os.replace(tmp_path, filepath)
 
 
 class TradeLogger:
@@ -68,6 +71,10 @@ class TradeLogger:
             self._session_count = 1
             print(f"[Logger] New session: bankroll=${self.initial_bankroll}")
 
+        # Cooldown: track recently sold markets to prevent churning
+        # {market_question_prefix: sold_timestamp_iso}
+        self._sold_cooldowns: dict = saved.get("sold_cooldowns", {}) if saved else {}
+
         # Load existing positions from file
         self.open_positions: List[dict] = _read_jsonl(self.positions_file)
         if self.open_positions:
@@ -90,13 +97,25 @@ class TradeLogger:
 
     def _save_state(self):
         """Save persistent agent state to JSON file."""
+        # Clean expired cooldowns (older than 30 days — effectively permanent per session)
+        now = datetime.now(timezone.utc)
+        cleaned = {}
+        for k, v in self._sold_cooldowns.items():
+            try:
+                if (now - datetime.fromisoformat(v)).total_seconds() < 30 * 24 * 3600:
+                    cleaned[k] = v
+            except (ValueError, TypeError):
+                pass
+        self._sold_cooldowns = cleaned
+
         state = {
             "initial_bankroll": self.initial_bankroll,
             "cumulative_realized_pnl": self._cumulative_realized_pnl,
             "total_cycles": self._total_cycles,
             "total_trades": self._total_trades,
             "session_count": self._session_count,
-            "last_saved": datetime.now(timezone.utc).isoformat(),
+            "sold_cooldowns": self._sold_cooldowns,
+            "last_saved": now.isoformat(),
         }
         try:
             with open(self.state_file, "w", encoding="utf-8") as f:
@@ -105,11 +124,19 @@ class TradeLogger:
             print(f"[Logger] Failed to save state: {e}")
 
     def log_trade(self, record: dict):
-        """Log a trade and create an open position."""
+        """Log a trade and create an open position (only for confirmed fills)."""
         record["timestamp"] = datetime.now(timezone.utc).isoformat()
         record["status"] = record.get("status", "DRY_RUN")
         _append_jsonl(self.trade_log, record)
         self._total_trades += 1
+
+        # Only create position for FILLED or DRY_RUN orders (NOT FAILED/UNKNOWN)
+        order_status = record.get("status", "")
+        if order_status not in ("FILLED", "DRY_RUN"):
+            if order_status == "FAILED":
+                _fq = record.get('market_question', '')[:40].encode('ascii', 'replace').decode('ascii')
+                print(f"[Trade] SKIP position creation - order FAILED: {_fq}")
+            return
 
         # Create open position entry
         direction = record.get("direction", "PASS")
@@ -151,10 +178,86 @@ class TradeLogger:
                   f"Edge: {record.get('edge', 0):.1%} | "
                   f"Shares: {position['shares']:.2f}")
 
+    def update_positions_by_token(self, token_data: dict):
+        """
+        Update open positions using token_id-keyed market data.
+        token_data: {token_id: Market} from Gamma API (fetch_markets_by_token_ids)
+        This is more reliable than conditionId-based lookup.
+        """
+        updated_count = 0
+        for pos in self.open_positions:
+            if pos["status"] != "OPEN":
+                continue
+
+            tid = pos.get("token_id", "")
+            if not tid or tid not in token_data:
+                continue
+
+            market = token_data[tid]
+            old_price = pos["current_price"]
+            pos["current_price"] = market.yes_price
+
+            # Track holding duration
+            pos["cycles_held"] = pos.get("cycles_held", 0) + 1
+
+            # Backfill market_id if needed
+            if market.condition_id and pos.get("market_id", "") != market.condition_id:
+                pos["market_id"] = market.condition_id
+
+            # Check if market resolved
+            if hasattr(market, '_resolved') and market._resolved:
+                resolved_yes = getattr(market, '_resolved_yes', False)
+                resolved_no = getattr(market, '_resolved_no', False)
+
+                if resolved_yes or resolved_no:
+                    pos["resolved_at"] = datetime.now(timezone.utc).isoformat()
+                    if pos["direction"] == "BUY_YES":
+                        if resolved_yes:
+                            pos["realized_pnl"] = round(pos["shares"] * 1.0 - pos["size_usd"], 2)
+                            pos["status"] = "RESOLVED_WIN"
+                        else:
+                            pos["realized_pnl"] = round(-pos["size_usd"], 2)
+                            pos["status"] = "RESOLVED_LOSS"
+                    elif pos["direction"] == "BUY_NO":
+                        if resolved_no:
+                            pos["realized_pnl"] = round(pos["shares"] * 1.0 - pos["size_usd"], 2)
+                            pos["status"] = "RESOLVED_WIN"
+                        else:
+                            pos["realized_pnl"] = round(-pos["size_usd"], 2)
+                            pos["status"] = "RESOLVED_LOSS"
+
+                    if not pos.get("is_imported"):
+                        self._cumulative_realized_pnl += pos['realized_pnl']
+                        self._save_state()
+                    _rq = pos['market_question'][:40].encode('ascii', 'replace').decode('ascii')
+                    imported_tag = " [imported]" if pos.get("is_imported") else ""
+                    print(f"[Resolved] {pos['status']}{imported_tag} | {_rq} | "
+                          f"PNL: ${pos['realized_pnl']:+.2f} | "
+                          f"Cumulative: ${self._cumulative_realized_pnl:+.2f}")
+                    updated_count += 1
+                    continue
+
+            # Mark-to-market
+            if pos["direction"] == "BUY_YES":
+                current_value = pos["shares"] * pos["current_price"]
+                pos["unrealized_pnl"] = round(current_value - pos["size_usd"], 2)
+            elif pos["direction"] == "BUY_NO":
+                current_no_price = 1.0 - pos["current_price"]
+                current_value = pos["shares"] * current_no_price
+                pos["unrealized_pnl"] = round(current_value - pos["size_usd"], 2)
+
+            if abs(pos["current_price"] - old_price) > 0.001:
+                updated_count += 1
+
+        if updated_count > 0:
+            self._save_positions()
+        return updated_count
+
     def update_positions(self, market_data: dict):
         """
         Update open positions with current market prices.
         market_data: {market_id: Market} from Gamma API
+        DEPRECATED: Use update_positions_by_token() for reliable price updates.
         """
         updated_count = 0
         for pos in self.open_positions:
@@ -270,39 +373,65 @@ class TradeLogger:
         return _read_jsonl(self.pnl_file)
 
     def close_position(self, market_id: str, sell_result: dict, realized_pnl: float, reason: str):
-        """Close a position via sell order (before market resolution)."""
+        """Close ALL matching positions for a market (handles duplicates)."""
+        closed_any = False
         for pos in self.open_positions:
             if pos["market_id"] == market_id and pos["status"] == "OPEN":
                 pos["status"] = "SOLD"
-                pos["realized_pnl"] = round(realized_pnl, 2)
+                pos["realized_pnl"] = round(realized_pnl, 2) if not closed_any else 0
                 pos["resolved_at"] = datetime.now(timezone.utc).isoformat()
-                pos["exit_reason"] = reason
-                self._cumulative_realized_pnl += pos["realized_pnl"]
-                self._save_state()
-                self._save_positions()
+                pos["exit_reason"] = reason if not closed_any else "duplicate_close"
 
-                # Log the sell trade
-                _append_jsonl(self.trade_log, {
-                    "timestamp": pos["resolved_at"],
-                    "market_id": market_id,
-                    "market_question": pos.get("market_question", ""),
-                    "direction": "SELL",
-                    "exit_reason": reason,
-                    "size_usd": pos["size_usd"],
-                    "realized_pnl": pos["realized_pnl"],
-                    "shares": pos.get("shares", 0),
-                    "status": sell_result.get("status", "UNKNOWN"),
-                })
+                if not closed_any:
+                    self._cumulative_realized_pnl += pos["realized_pnl"]
+                    # Log the sell trade (only once)
+                    _append_jsonl(self.trade_log, {
+                        "timestamp": pos["resolved_at"],
+                        "market_id": market_id,
+                        "market_question": pos.get("market_question", ""),
+                        "direction": "SELL",
+                        "exit_reason": reason,
+                        "size_usd": pos["size_usd"],
+                        "realized_pnl": pos["realized_pnl"],
+                        "shares": pos.get("shares", 0),
+                        "status": sell_result.get("status", "UNKNOWN"),
+                    })
+                    _eq = pos['market_question'][:40].encode('ascii', 'replace').decode('ascii')
+                    print(f"[Exit] SOLD | {_eq} | "
+                          f"PNL: ${pos['realized_pnl']:+.2f} | Reason: {reason}")
+                else:
+                    _eq = pos['market_question'][:40].encode('ascii', 'replace').decode('ascii')
+                    print(f"[Exit] Closed duplicate: {_eq}")
+                closed_any = True
 
-                _eq = pos['market_question'][:40].encode('ascii', 'replace').decode('ascii')
-                print(f"[Exit] SOLD | {_eq} | "
-                      f"PNL: ${pos['realized_pnl']:+.2f} | Reason: {reason}")
-                return True
-        return False
+        if closed_any:
+            # Record cooldown to prevent immediate re-entry
+            for pos in self.open_positions:
+                if pos["market_id"] == market_id and pos["status"] == "SOLD":
+                    q_key = pos.get("market_question", "")[:50]
+                    self._sold_cooldowns[q_key] = datetime.now(timezone.utc).isoformat()
+                    break
+            self._save_state()
+            self._save_positions()
+        return closed_any
+
+    def is_on_cooldown(self, market_question: str, cooldown_hours: int = 24) -> bool:
+        """Check if a market was recently sold and should not be re-entered."""
+        q_key = market_question[:50]
+        sold_time_str = self._sold_cooldowns.get(q_key)
+        if not sold_time_str:
+            return False
+        try:
+            sold_time = datetime.fromisoformat(sold_time_str)
+            elapsed = (datetime.now(timezone.utc) - sold_time).total_seconds() / 3600
+            return elapsed < cooldown_hours
+        except (ValueError, TypeError):
+            return False
 
     def reconcile_with_exchange(self, exchange_trades: list):
         """
-        Full sync: remove phantoms, import untracked positions.
+        Full sync: remove phantoms, close externally-sold, import untracked positions.
+        Uses BOTH trade history AND balance data for accuracy.
         """
         if not exchange_trades:
             print("[Reconcile] No exchange trades to reconcile")
@@ -318,19 +447,41 @@ class TradeLogger:
                 exchange_by_asset[aid].append(t)
 
         exchange_asset_ids = set(exchange_by_asset.keys())
-        local_token_ids = set(
-            p.get("token_id", "") for p in self.open_positions if p["status"] == "OPEN"
+
+        # Build ALL known token_ids (OPEN + RESOLVED + SOLD + PHANTOM) to prevent re-import
+        all_known_token_ids = set(
+            p.get("token_id", "") for p in self.open_positions if p.get("token_id")
+        )
+        local_open_token_ids = set(
+            p.get("token_id", "") for p in self.open_positions
+            if p["status"] == "OPEN" and p.get("token_id")
         )
 
         removed = 0
         imported = 0
+        closed_ext = 0
 
-        # 1. Remove phantom positions (local OPEN but not on exchange)
+        # 1. Remove phantom positions (local OPEN but not on exchange at all)
+        #    AND handle positions with empty token_id (flag them)
         for pos in self.open_positions:
             if pos.get("status") != "OPEN":
                 continue
             tid = pos.get("token_id", "")
-            if tid and tid not in exchange_asset_ids:
+
+            # Positions with no token_id are suspect — mark old ones as phantom
+            if not tid:
+                cycles = pos.get("cycles_held", 0)
+                if cycles > 3:
+                    pos["status"] = "PHANTOM_REMOVED"
+                    pos["resolved_at"] = datetime.now(timezone.utc).isoformat()
+                    pos["exit_reason"] = "sync_no_token_id"
+                    pos["realized_pnl"] = 0
+                    _pq = pos.get('market_question', '')[:35].encode('ascii', 'replace').decode('ascii')
+                    print(f"[Reconcile] Removed (no token_id, {cycles} cycles): {_pq}")
+                    removed += 1
+                continue
+
+            if tid not in exchange_asset_ids:
                 pos["status"] = "PHANTOM_REMOVED"
                 pos["resolved_at"] = datetime.now(timezone.utc).isoformat()
                 pos["exit_reason"] = "sync_phantom"
@@ -339,7 +490,7 @@ class TradeLogger:
                 print(f"[Reconcile] Removed phantom: {_pq}")
                 removed += 1
 
-        # 2. Correct size mismatches on existing positions
+        # 2. Correct size mismatches + detect externally-sold positions (net_shares <= 0)
         # NOTE: CLOB API size = SHARES (not USD). USD cost = size * price
         for pos in self.open_positions:
             if pos.get("status") != "OPEN":
@@ -354,7 +505,22 @@ class TradeLogger:
             sell_usd = sum(float(t.get("size", 0)) * float(t.get("price", 0)) for t in ex_trades if t.get("side") == "SELL")
             net_shares = round(buy_shares - sell_shares, 4)
             net_usd = round(buy_usd - sell_usd, 2)
-            if net_shares > 0 and abs(pos["shares"] - net_shares) > 0.5:
+
+            # Fully sold externally (net_shares <= 0)
+            if net_shares <= 0.01:
+                pos["status"] = "SOLD"
+                pos["resolved_at"] = datetime.now(timezone.utc).isoformat()
+                pos["exit_reason"] = "external_sell"
+                pos["realized_pnl"] = round(sell_usd - buy_usd, 2) if sell_usd > 0 else 0
+                if not pos.get("is_imported"):
+                    self._cumulative_realized_pnl += pos["realized_pnl"]
+                _pq = pos.get('market_question', '')[:35].encode('ascii', 'replace').decode('ascii')
+                print(f"[Reconcile] Closed (external sell): {_pq} PNL=${pos['realized_pnl']:+.2f}")
+                closed_ext += 1
+                continue
+
+            # Size mismatch correction
+            if abs(pos["shares"] - net_shares) > 0.5:
                 old_shares = pos["shares"]
                 old_usd = pos["size_usd"]
                 pos["shares"] = net_shares
@@ -362,8 +528,8 @@ class TradeLogger:
                 print(f"[Reconcile] Fixed: {tid[:12]}.. shares {old_shares:.2f}->{net_shares:.2f} ${old_usd:.2f}->${net_usd:.2f}")
 
         # 3. Import untracked exchange positions
-        # NOTE: CLOB size = SHARES, USD cost = size * price
-        missing_tokens = exchange_asset_ids - local_token_ids
+        # Check ALL known token IDs (not just OPEN) to prevent re-importing resolved positions
+        missing_tokens = exchange_asset_ids - all_known_token_ids
         for tid in missing_tokens:
             ex_trades = exchange_by_asset[tid]
             buys = [t for t in ex_trades if t.get("side") == "BUY"]
@@ -416,11 +582,13 @@ class TradeLogger:
             print(f"[Reconcile] Imported: {direction} ${net_usd:.2f} ({net_shares:.2f}sh) asset:{tid[:12]}..")
             imported += 1
 
-        if removed > 0 or imported > 0:
+        if removed > 0 or imported > 0 or closed_ext > 0:
             self._save_positions()
+            if closed_ext > 0:
+                self._save_state()
 
         local_open = sum(1 for p in self.open_positions if p["status"] == "OPEN")
-        print(f"[Reconcile] Done: {removed} removed, {imported} imported | "
+        print(f"[Reconcile] Done: {removed} phantoms, {closed_ext} ext-sold, {imported} imported | "
               f"Local: {local_open} open | Exchange: {len(exchange_asset_ids)} assets")
 
     def cleanup_failed_positions(self):
@@ -437,40 +605,91 @@ class TradeLogger:
             print(f"[Cleanup] Removed {removed} invalid/empty positions")
         return removed
 
+    def resolve_by_exchange_balances(self, token_balances: dict):
+        """
+        Detect resolved positions by checking actual token balances on exchange.
+        If we hold 0 shares of a token but our system says OPEN → it was resolved/redeemed.
+        token_balances: {token_id: actual_shares_on_exchange}
+        """
+        resolved_count = 0
+        for pos in self.open_positions:
+            if pos.get("status") != "OPEN":
+                continue
+            tid = pos.get("token_id", "")
+            if not tid or tid not in token_balances:
+                continue
+
+            actual_shares = token_balances[tid]
+            if actual_shares < 0.01 and pos.get("shares", 0) > 0:
+                # Shares gone → position was resolved or redeemed
+                # Determine if win or loss by checking if payout happened
+                # If shares disappeared, either:
+                #   - WIN: shares redeemed for $1 each → USDC returned
+                #   - LOSS: shares worth $0 → nothing returned
+                # We can estimate by checking if current_price was near 1.0 or 0.0
+                cp = pos.get("current_price", 0.5)
+                if pos["direction"] == "BUY_YES":
+                    is_win = cp >= 0.5
+                elif pos["direction"] == "BUY_NO":
+                    is_win = cp <= 0.5
+                else:
+                    is_win = False
+
+                if is_win:
+                    pos["realized_pnl"] = round(pos["shares"] * 1.0 - pos["size_usd"], 2)
+                    pos["status"] = "RESOLVED_WIN"
+                else:
+                    pos["realized_pnl"] = round(-pos["size_usd"], 2)
+                    pos["status"] = "RESOLVED_LOSS"
+
+                pos["resolved_at"] = datetime.now(timezone.utc).isoformat()
+                pos["exit_reason"] = "exchange_balance_zero"
+
+                self._cumulative_realized_pnl += pos["realized_pnl"]
+
+                _rq = pos.get('market_question', '')[:40].encode('ascii', 'replace').decode('ascii')
+                print(f"[Balance-Resolve] {pos['status']} | {_rq} | "
+                      f"PNL: ${pos['realized_pnl']:+.2f}")
+                resolved_count += 1
+
+        if resolved_count > 0:
+            self._save_positions()
+            self._save_state()
+            print(f"[Balance-Resolve] {resolved_count} positions resolved via exchange balance check")
+
+        return resolved_count
+
     def get_stats(self) -> dict:
         open_pos = [p for p in self.open_positions if p["status"] == "OPEN"]
-        # Only count OUR trades for win/loss stats (not imported)
-        our_resolved = [p for p in self.open_positions
-                        if (p["status"].startswith("RESOLVED") or p["status"] == "SOLD")
-                        and not p.get("is_imported")]
         all_resolved = [p for p in self.open_positions
                         if p["status"].startswith("RESOLVED") or p["status"] == "SOLD"]
-        wins = [p for p in our_resolved if p["status"] == "RESOLVED_WIN" or (p["status"] == "SOLD" and (p.get("realized_pnl") or 0) > 0)]
-        losses = [p for p in our_resolved if p["status"] == "RESOLVED_LOSS" or (p["status"] == "SOLD" and (p.get("realized_pnl") or 0) <= 0)]
+        wins = [p for p in all_resolved if p["status"] == "RESOLVED_WIN" or (p["status"] == "SOLD" and (p.get("realized_pnl") or 0) > 0)]
+        losses = [p for p in all_resolved if p["status"] == "RESOLVED_LOSS" or (p["status"] == "SOLD" and (p.get("realized_pnl") or 0) <= 0)]
 
-        # Realized PNL — only from OUR trades (imported = already settled in wallet)
+        # ALL PNL — no imported/non-imported distinction (exchange is single source of truth)
         realized_pnl = self._cumulative_realized_pnl
-        # Unrealized PNL (from open positions, mark-to-market) — only non-imported
-        unrealized_pnl = sum(p.get("unrealized_pnl", 0) or 0 for p in open_pos if not p.get("is_imported"))
+        unrealized_pnl = sum(p.get("unrealized_pnl", 0) or 0 for p in open_pos)
         total_pnl = realized_pnl + unrealized_pnl
 
-        total_invested = sum(p.get("size_usd", 0) for p in self.open_positions if not p.get("is_imported"))
-        open_invested = sum(p.get("size_usd", 0) for p in open_pos if not p.get("is_imported"))
+        # Exposure = actual cost of open positions (from exchange data)
+        open_exposure = sum(p.get("size_usd", 0) for p in open_pos)
+        total_volume = sum(p.get("size_usd", 0) for p in self.open_positions)
 
+        # Virtual balance = bankroll + all PNL
         virtual_balance = self.initial_bankroll + total_pnl
 
         return {
             "total_positions": len(self.open_positions),
             "open_positions": len(open_pos),
-            "resolved_positions": len(our_resolved),
+            "resolved_positions": len(all_resolved),
             "wins": len(wins),
             "losses": len(losses),
-            "win_rate": len(wins) / len(our_resolved) if our_resolved else 0,
+            "win_rate": len(wins) / len(all_resolved) if all_resolved else 0,
             "realized_pnl": round(realized_pnl, 2),
             "unrealized_pnl": round(unrealized_pnl, 2),
             "total_pnl": round(total_pnl, 2),
-            "total_volume": round(total_invested, 2),
-            "open_exposure": round(open_invested, 2),
+            "total_volume": round(total_volume, 2),
+            "open_exposure": round(open_exposure, 2),
             "virtual_balance": round(virtual_balance, 2),
             "initial_bankroll": self.initial_bankroll,
             "roi_pct": round(total_pnl / self.initial_bankroll * 100, 2) if self.initial_bankroll > 0 else 0,
