@@ -31,18 +31,22 @@ class Settings(BaseSettings):
     POLY_CHAIN_ID: int = 137
     POLY_FUNDER_ADDRESS: str = ""
     POLY_SIGNATURE_TYPE: int = 2  # 0=EOA, 1=GnosisSafe, 2=PolyProxy (email/social login)
+    POLY_API_KEY: str = ""
+    POLY_API_SECRET: str = ""
+    POLY_PASSPHRASE: str = ""
 
     # Pipeline
     CYCLE_INTERVAL: int = 300
-    EDGE_THRESHOLD: float = 0.12
-    MAX_MARKETS: int = 6  # 8 agents × 5 rounds × 6 markets = 240 API calls/cycle
+    EDGE_THRESHOLD: float = 0.15  # 12% → 15%: opinion-only 마켓은 더 확실한 edge만 진입
+    MAX_MARKETS: int = 10  # 6 → 10: 더 많은 기회 탐색
     DRY_RUN: bool = True
+    EXCLUDE_CRYPTO: bool = True  # 코인 마켓 제외 (예측 불가능 → 손실 원인)
 
     # MiroFish
     AGENT_COUNT: int = 8
     DEBATE_ROUNDS: int = 5
     HAIKU_MODEL: str = "claude-haiku-4-5-20251001"
-    SONNET_MODEL: str = "claude-haiku-4-5-20251001"
+    SONNET_MODEL: str = "claude-sonnet-4-20250514"
 
     # API Budget
     API_DAILY_BUDGET: float = 5.0
@@ -54,10 +58,10 @@ class Settings(BaseSettings):
     BANKROLL: float = 500.0
 
     # Exit Management
-    EXIT_PROFIT_TARGET: float = 0.50       # 50% 수익 시 익절
-    EXIT_STOP_LOSS: float = -0.60          # 60% 손실 시 손절
-    EXIT_EDGE_FLIP_THRESHOLD: float = 0.03 # 에지 3% 이상 반전 시 퇴출
-    EXIT_STALE_HOURS: int = 168            # 7일 이상 정체 포지션 정리
+    EXIT_PROFIT_TARGET: float = 0.30       # 50% → 30%: 빠른 익절로 수익 확보
+    EXIT_STOP_LOSS: float = -0.30          # -60% → -30%: 손실 빠르게 차단
+    EXIT_EDGE_FLIP_THRESHOLD: float = 0.05 # 3% → 5%: 노이즈 필터링
+    EXIT_STALE_HOURS: int = 72             # 7일 → 3일: 자본 회전 속도 향상
     EXIT_MIN_HOLD_CYCLES: int = 2          # 최소 2사이클 보유 후 퇴출 가능
     EXIT_MIN_SELL_PROCEEDS: float = 0.50   # 매도 수익 $0.50 이하면 보유
 

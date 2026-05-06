@@ -98,12 +98,15 @@ class DebateEngine:
         self, persona: dict, prompt: str, round_num: int,
         round_type: str = "standard", max_tokens: int = 100,
         rebuttal_target: str = None,
+        use_sonnet: bool = False,
     ) -> AgentResponse:
+        # Use Sonnet for final round (better reasoning), Haiku for earlier rounds (cost efficient)
+        model = settings.SONNET_MODEL if use_sonnet else settings.HAIKU_MODEL
         # Retry with exponential backoff on 429
         for attempt in range(3):
             try:
                 response = await self.client.messages.create(
-                    model=settings.HAIKU_MODEL,
+                    model=model,
                     max_tokens=max_tokens,
                     system=persona["system_prompt"],
                     messages=[{"role": "user", "content": prompt}],
@@ -147,6 +150,7 @@ class DebateEngine:
     async def _batch_call(
         self, personas_and_prompts: List[tuple], round_num: int,
         round_type: str = "standard", max_tokens: int = 100,
+        use_sonnet: bool = False,
     ) -> List[AgentResponse]:
         """Call agents in batches of 2 with rate limiting."""
         results = []
@@ -156,6 +160,7 @@ class DebateEngine:
                 self._call_agent(
                     p, prompt, round_num, round_type, max_tokens,
                     rebuttal_target=kwargs.get("rebuttal_target"),
+                    use_sonnet=use_sonnet,
                 )
                 for p, prompt, kwargs in batch
             ]
@@ -216,7 +221,7 @@ class DebateEngine:
         if num_rounds < 2:
             return self._build_result(market_id, market_question, rounds, evidence_queries)
 
-        await asyncio.sleep(12)
+        await asyncio.sleep(5)
 
         # ============================================
         # ROUND 2: Evidence Gathering
@@ -252,7 +257,7 @@ class DebateEngine:
         if num_rounds < 3:
             return self._build_result(market_id, market_question, rounds, evidence_queries)
 
-        await asyncio.sleep(12)
+        await asyncio.sleep(5)
 
         # ============================================
         # ROUND 3: Consensus Revision (with extra evidence if available)
@@ -277,7 +282,7 @@ class DebateEngine:
         if num_rounds < 4:
             return self._build_result(market_id, market_question, rounds, evidence_queries)
 
-        await asyncio.sleep(12)
+        await asyncio.sleep(5)
 
         # ============================================
         # ROUND 4: Direct Rebuttal
@@ -354,7 +359,7 @@ class DebateEngine:
         if num_rounds < 5:
             return self._build_result(market_id, market_question, rounds, evidence_queries)
 
-        await asyncio.sleep(12)
+        await asyncio.sleep(5)
 
         # ============================================
         # ROUND 5: Final + Outlier Analysis
@@ -379,7 +384,8 @@ class DebateEngine:
             f"Reply ONLY: PROB: <number> | REASON: <one sentence>"
         )
         calls = [(p, prompt_r5, {}) for p in personas]
-        r5 = await self._batch_call(calls, 5, "final")
+        r5 = await self._batch_call(calls, 5, "final", use_sonnet=True)
+        print(f"[Debate] Round 5 using Sonnet for higher accuracy")
         rounds.append(r5)
 
         # Outlier analysis: identify and interrogate outliers

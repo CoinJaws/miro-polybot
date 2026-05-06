@@ -34,9 +34,9 @@ class ClaudeJudge:
             tier_rules = (
                 "- NO DATA MODEL: This market has NO real forecast or stats backing.\n"
                 "- The swarm estimate is based on LLM reasoning + news only — NOT hard data.\n"
-                "- Require edge >= 8% to TRADE. Smaller edges are noise without data.\n"
-                "- PASS if the reasoning relies on vague sentiment, outdated news, or speculation.\n"
-                "- Only TRADE if there's a clear, specific informational advantage.\n"
+                "- If edge >= 15%, lean TRADE — strong consensus signals are meaningful.\n"
+                "- If edge < 15%, PASS unless reasoning is very specific and well-supported.\n"
+                "- PASS only if the reasoning is purely speculative with no concrete basis.\n"
             )
 
         prompt = (

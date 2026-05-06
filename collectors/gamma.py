@@ -139,13 +139,18 @@ class GammaClient:
         print(f"[Gamma] Found {len(unique)} crypto markets")
         return unique
 
-    async def fetch_active_markets(self, limit: int = 10) -> List[Market]:
+    async def fetch_active_markets(self, limit: int = 10, exclude_crypto: bool = False) -> List[Market]:
         session = await self._get_session()
 
         # Fetch general markets + dedicated crypto search in parallel
         general_task = self._fetch_general_markets(session, limit)
-        crypto_task = self._fetch_crypto_markets(session)
-        general_filtered, crypto_extra = await asyncio.gather(general_task, crypto_task)
+        if not exclude_crypto:
+            crypto_task = self._fetch_crypto_markets(session)
+            general_filtered, crypto_extra = await asyncio.gather(general_task, crypto_task)
+        else:
+            general_filtered = await general_task
+            crypto_extra = []
+            print("[Gamma] Crypto markets EXCLUDED by config")
 
         # DATA-DRIVEN PRIORITY: weather first (we have forecast data),
         # then crypto with price targets (we have price data),
@@ -164,6 +169,8 @@ class GammaClient:
             if getattr(m, '_is_weather', False):
                 weather_markets.append(m)
             elif getattr(m, '_is_crypto', False):
+                if exclude_crypto:
+                    continue  # Skip all crypto markets
                 q = m.question.lower()
                 if any(kw in q for kw in ["up or down", "上升还是下降"]):
                     crypto_direction.append(m)
@@ -172,18 +179,19 @@ class GammaClient:
             else:
                 other_markets.append(m)
 
-        # Add crypto markets from dedicated search
-        for m in crypto_extra:
-            if m.id not in seen_ids:
-                seen_ids.add(m.id)
-                m._priority = 2
-                m._is_weather = False
-                m._is_crypto = True
-                q = m.question.lower()
-                if any(kw in q for kw in ["up or down", "上升还是下降"]):
-                    crypto_direction.append(m)
-                else:
-                    crypto_price_target.append(m)
+        # Add crypto markets from dedicated search (only if not excluded)
+        if not exclude_crypto:
+            for m in crypto_extra:
+                if m.id not in seen_ids:
+                    seen_ids.add(m.id)
+                    m._priority = 2
+                    m._is_weather = False
+                    m._is_crypto = True
+                    q = m.question.lower()
+                    if any(kw in q for kw in ["up or down", "上升还是下降"]):
+                        crypto_direction.append(m)
+                    else:
+                        crypto_price_target.append(m)
 
         # Sort by volume
         crypto_price_target.sort(key=lambda x: -x.volume)
@@ -194,7 +202,8 @@ class GammaClient:
         result.extend(weather_markets)  # All weather markets get priority
 
         # Add crypto price-target markets (max 2, we have limited edge)
-        result.extend(crypto_price_target[:2])
+        if not exclude_crypto:
+            result.extend(crypto_price_target[:2])
 
         # Fill remaining with other markets
         remaining = limit - len(result)
@@ -234,9 +243,13 @@ class GammaClient:
                     q = m.question.lower()
                     yes_p = m.yes_price
 
-                    if yes_p < 0.05 or yes_p > 0.95:
+                    # Tighter price range: 10%-90% (extremes have unreliable edges)
+                    if yes_p < 0.10 or yes_p > 0.90:
                         continue
                     if "exact score" in q:
+                        continue
+                    # Minimum liquidity filter: skip thinly-traded markets
+                    if m.liquidity < 500:
                         continue
 
                     import re
